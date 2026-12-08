@@ -28,7 +28,7 @@ if($Evidence){
     return
 }
 if($Source){
-    $files=@(Get-Item README.md,'.gitignore')
+    $files=@(Get-Item README.md,README.zh-CN.md,'.gitignore')
     $files+=Get-ChildItem -Recurse -File src,scripts,docs,samples | Where-Object FullName -notmatch '\\(obj|bin|__pycache__)\\'
     Archive 'artifacts/ImageQuickAI-source.zip' '.' $files 'ImageQuickAI-source/'
     return
