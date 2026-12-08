@@ -1,6 +1,6 @@
 # ImageQuick AI
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [Third-party software and model licenses](docs/THIRD_PARTY.md)
 
 ImageQuick AI is a lightweight, offline image viewer and editor for Windows 11. Drop in a folder of ComfyUI renders, use the arrow keys to pick a keeper, and brush out anything that distracts from it. Save the edit as a PNG and you can still drop it back into ComfyUI to recover the original workflow.
 

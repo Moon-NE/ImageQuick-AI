@@ -19,11 +19,25 @@ if($LASTEXITCODE){throw 'Compilation failed'}
 Copy-Item 'assets/base/*' $out -Recurse -Force
 Copy-Item '.build/sdk/LICENSE.txt' "$out/licenses/dotnet-LICENSE.txt" -Force
 Copy-Item '.build/sdk/ThirdPartyNotices.txt' "$out/licenses/dotnet-ThirdPartyNotices.txt" -Force
+Copy-Item 'notices/base/*' "$out/licenses" -Force
+# Use the exact runtime and managed packages restored for this publish.
+$deps=Get-Content -Raw "$out/ImageQuickAI.deps.json" | ConvertFrom-Json
+foreach($entry in $deps.libraries.PSObject.Properties){
+    if($entry.Value.type -notin @('package','runtimepack')){continue}
+    $packagePath=$entry.Name.ToLowerInvariant() -replace '^runtimepack\.',''
+    $packageDir=Join-Path '.build/nuget' $packagePath
+    if(!(Test-Path -LiteralPath $packageDir)){throw "Missing restored notices for $packagePath"}
+    $notices=Get-ChildItem -LiteralPath $packageDir -File | Where-Object Name -match '^(license|third[-]?party[-]?notices|privacy)(\..*)?$'
+    if(!$notices){throw "No license or notices found in $packagePath"}
+    $target=New-Item -Path "$out/licenses/$packagePath" -ItemType Directory -Force
+    $notices | Copy-Item -Destination $target.FullName -Force
+}
 if($Cuda){
     if(!(Test-Path 'assets/cuda/providers/cuda/onnxruntime_providers_cuda.dll')){throw 'Fetch the CUDA extension first'}
     $null=New-Item "$out/providers/cuda","$out/licenses/CUDA" -ItemType Directory -Force
     robocopy assets/cuda/providers/cuda "$out/providers/cuda" /E /NFL /NDL /NJH /NJS /NP | Out-Null
     if($LASTEXITCODE -ge 8){throw 'CUDA copy failed'}
+    Copy-Item 'notices/cuda/*' 'assets/cuda/licenses' -Force
     Copy-Item 'assets/cuda/licenses/*' "$out/licenses/CUDA" -Force
 }
 if(Test-Path 'docs/*'){Copy-Item 'docs/*' $out -Recurse -Force}

@@ -69,6 +69,11 @@ internal sealed partial class Viewer
             "本ソフトウェアは現状のまま提供されます。AI による編集結果が意図と異なる場合がありますので、ご確認ください。保存すると元の画像が上書きされます。大切な画像は事前にバックアップしてください。")));
         var credit=Text(L("制作人：Moon_NE","Created by Moon_NE","制作者：Moon_NE"),14);
         credit.FontWeight=FontWeights.SemiBold;credit.Margin=new(0,10,0,12);p.Children.Add(credit);
+        p.Children.Add(Button(L("第三方组件与模型许可","Third-party and model licenses","第三者提供のソフトウェア・モデルのライセンス"),"",()=>{
+            string file=Path.Combine(AppContext.BaseDirectory,opt.Language=="zh"?"第三方组件.md":"THIRD_PARTY.md");
+            try{var info=new ProcessStartInfo("notepad.exe"){UseShellExecute=false};info.ArgumentList.Add(file);Process.Start(info);}
+            catch(Exception ex){Message(ex.Message);}
+        }));
         p.Children.Add(Button(L("完成","Done","完了"),"",w.Close));var old=opt.Sort;w.ShowDialog();
         try{opt.Store();}catch(IOException ex){Message(ex.Message);}ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;Panel();
         if(Index>=0&&old!=opt.Sort){var current=Files[Index];Files=Gallery.Scan(folder,opt.Sort);Index=Array.FindIndex(Files,f=>string.Equals(f,current,StringComparison.OrdinalIgnoreCase));selecting=true;strip.ItemsSource=Files;selecting=false;SelectIndex();}

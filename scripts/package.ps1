@@ -29,7 +29,7 @@ if($Evidence){
 }
 if($Source){
     $files=@(Get-Item README.md,README.zh-CN.md,'.gitignore')
-    $files+=Get-ChildItem -Recurse -File src,scripts,docs,samples | Where-Object FullName -notmatch '\\(obj|bin|__pycache__)\\'
+    $files+=Get-ChildItem -Recurse -File src,scripts,docs,samples,notices | Where-Object FullName -notmatch '\\(obj|bin|__pycache__)\\'
     Archive 'artifacts/ImageQuickAI-source.zip' '.' $files 'ImageQuickAI-source/'
     return
 }
@@ -40,6 +40,7 @@ foreach($required in @('models/inpainting/lama.onnx','models/segmentation/u2netp
 }
 Archive 'artifacts/ImageQuickAI-win-x64.zip' $out $files 'ImageQuickAI/'
 if($Cuda){
+    Copy-Item 'notices/cuda/*' 'assets/cuda/licenses' -Force
     $files=Get-ChildItem -Recurse -File 'assets/cuda'
     Archive 'artifacts/ImageQuickAI-CUDA12-win-x64.zip' 'assets/cuda' $files ''
 }

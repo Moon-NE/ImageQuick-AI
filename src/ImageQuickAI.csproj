@@ -3,9 +3,10 @@
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationManifest>app.manifest</ApplicationManifest><Version>1.0.0</Version><DebugType>embedded</DebugType>
-    <ApplicationIcon>PhotoViewer.ico</ApplicationIcon>
+    <ApplicationIcon>ImageQuickAI.ico</ApplicationIcon>
+    <Copyright>Copyright © 2026 Moon_NE</Copyright>
     <SatelliteResourceLanguages>zh-Hans;en;ja</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.24.4" /></ItemGroup>
-  <ItemGroup><Resource Include="PhotoViewer.ico" /></ItemGroup>
+  <ItemGroup><Resource Include="ImageQuickAI.ico" /></ItemGroup>
 </Project>

@@ -28,7 +28,7 @@ internal sealed partial class Viewer:Window
     WindowStyle oldStyle;WindowState oldState;bool full;Point? savedPosition;
     internal Viewer(Options options){
         opt=options;Title="ImageQuick AI";Width=1240;Height=820;MinWidth=760;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Icon=BitmapFrame.Create(new Uri("pack://application:,,,/ImageQuickAI;component/PhotoViewer.ico"));
+        Icon=BitmapFrame.Create(new Uri("pack://application:,,,/ImageQuickAI;component/ImageQuickAI.ico"));
         Theme(this,opt);Content=root;AllowDrop=true;Build();
         CanvasView.ViewChanged+=Status;CanvasView.Stroke+=Stroke;CanvasView.BrushSize=opt.Brush;
         PreviewKeyDown+=Keys;PreviewKeyUp+=(_,e)=>{if(e.Key==Key.Space && compare){compare=false;CanvasView.Comparison=null;CanvasView.InvalidateVisual();}};

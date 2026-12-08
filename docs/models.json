@@ -5,7 +5,7 @@
       "file": "models/inpainting/lama.onnx",
       "revision": "Carve c3c0c9e468934d62e79c329e35d82dd09ff8c444 + ImageQuick layout 1",
       "source": "https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444",
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 declared by the ONNX publisher",
       "sha256": "d77be63dfd246494604f1d90cf8f3ebc96533363878ed30b440b5d383b5282fe",
       "upstream_sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
       "input": "image float32 1x3x512x512 RGB [0,1], mask float32 1x1x512x512 (1=inpaint)",
@@ -14,14 +14,22 @@
         "CPU",
         "DirectML",
         "CUDA"
-      ]
+      ],
+      "code_license": "Apache-2.0 (advimman/lama)",
+      "weight_license_status": "Original pretrained checkpoint redistribution grant not independently verified.",
+      "license_evidence": [
+        "https://github.com/advimman/lama/blob/main/LICENSE",
+        "https://github.com/advimman/lama/issues/365",
+        "https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444"
+      ],
+      "modifications": "ImageQuick AI replaced 144 matrix-operation layouts and folded constants for batch size one. No retraining."
     },
     {
       "name": "U²-NetP",
       "file": "models/segmentation/u2netp.onnx",
       "revision": "rembg cd3a3d6767a7859efea31ef0f2f373582cf06d82",
       "source": "https://huggingface.co/tomjackson2023/rembg/tree/cd3a3d6767a7859efea31ef0f2f373582cf06d82",
-      "license": "Apache-2.0 (upstream U-2-Net), rembg MIT",
+      "license": "U-2-Net code: Apache-2.0; rembg code: MIT",
       "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
       "input": "input.1 float32 1x3x320x320 RGB / max(RGB), ImageNet channel mean/std",
       "output": "1959 first saliency head, float32 1x1x320x320, min/max normalized to a foreground matte",
@@ -29,7 +37,15 @@
         "CPU",
         "DirectML",
         "CUDA"
-      ]
+      ],
+      "weight_license_status": "No separate ONNX weight grant identified. File matches the official rembg downloader checksum.",
+      "official_download": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
+      "official_md5": "8e83ca70e441ab06c318d82300c84806",
+      "license_evidence": [
+        "https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE",
+        "https://github.com/danielgatis/rembg/blob/main/rembg/sessions/u2netp.py"
+      ],
+      "modifications": "Redistributed unchanged."
     }
   ]
 }

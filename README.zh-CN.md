@@ -1,6 +1,6 @@
 # ImageQuick AI
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [第三方组件、模型权重和样图许可](docs/第三方组件.md)
 
 ImageQuick AI 是一款面向 **ComfyUI 出图用户**的 Windows 11 x64 轻量图片预览编辑器。把一批生成图拖进窗口，用方向键挑图，看到多余的物体就直接涂掉。修好的图片存回 PNG 后，还能拖回 ComfyUI，接着用原来的工作流出图。
 
