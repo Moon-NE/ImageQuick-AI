@@ -20,7 +20,7 @@ internal static class UiCheck
                 var sw=Stopwatch.StartNew();await viewer.Open(dir);Log("first image "+sw.ElapsedMilliseconds+" ms");await Task.Delay(450);viewer.UpdateLayout();var first=(System.Windows.Controls.ListBoxItem)viewer.Filmstrip.ItemContainerGenerator.ContainerFromIndex(0);var second=(System.Windows.Controls.ListBoxItem)viewer.Filmstrip.ItemContainerGenerator.ContainerFromIndex(1);
                 var a=first.TranslatePoint(new Point(),viewer.Filmstrip);var b=second.TranslatePoint(new Point(),viewer.Filmstrip);Verification.Require(b.X>a.X&&Math.Abs(b.Y-a.Y)<2,"Filmstrip layout");
                 viewer.ShowGrid();await Dispatcher.Yield(DispatcherPriority.ContextIdle);viewer.ShowGrid();Log("PASS horizontal filmstrip and folder grid");
-                await CheckFooter(viewer,Log);sw.Restart();await viewer.Navigate(1);Log("preloaded navigation "+sw.ElapsedMilliseconds+" ms");Verification.Require(viewer.Index==1,"Navigate failed");
+                await CheckFooter(viewer,Log);CheckPointerGestures(viewer,Log);sw.Restart();await viewer.Navigate(1);Log("preloaded navigation "+sw.ElapsedMilliseconds+" ms");Verification.Require(viewer.Index==1,"Navigate failed");
                 viewer.SetTool(Tool.Blur);viewer.CanvasView.Mask!.Line(new(140,130),new(300,260),35,false);await viewer.ApplyTool();Verification.Require(viewer.Doc!.Dirty,"Edit failed");
                 Verification.Require(await viewer.Save(false),"Save failed");Verification.Require(!viewer.Doc.Dirty,"Dirty after save");viewer.SetTool(Tool.Erase);viewer.CanvasView.Mask!.Line(new(60,60),new(74,82),9,false);var pending=viewer.ApplyTool();await Task.Delay(75);await viewer.Navigate(2);await pending;
                 Verification.Require(viewer.Index==2&&viewer.Doc!=null&&!viewer.Doc.Dirty,"Stale AI result");Log("PASS cancelled in-flight AI on navigation; next document stayed clean");viewer.SetTool(Tool.View);Log("browse working set "+Environment.WorkingSet/1048576d+" MiB");
@@ -32,6 +32,34 @@ internal static class UiCheck
                 await CheckDelete(viewer,folder,Log);result=0;
             }catch(Exception ex){File.AppendAllText(resultPath,ex.ToString());}finally{app.Shutdown();}};
         app.Run(viewer);return result;
+    }
+
+    static void CheckPointerGestures(Viewer viewer,Action<string> log){
+        var surface=viewer.CanvasView;
+        viewer.SetTool(Tool.View);viewer.UpdateLayout();surface.Fit();
+        var fitted=surface.CropBounds;var point=new Point(49,75);
+        surface.HandleWheel(point,360,ModifierKeys.None);
+        Verification.Require(surface.CropBounds!=fitted,"Wheel did not zoom");
+        var click=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Mouse.MouseDownEvent};
+        // WPF's input manager sets ClickCount before routing MouseDown.
+        typeof(MouseButtonEventArgs).GetProperty(nameof(click.ClickCount))!.SetValue(click,2);
+        surface.RaiseEvent(click);
+        Verification.Require(click.Handled&&surface.CropBounds==fitted&&!surface.IsMouseCaptured,"Double-click failed to restore fit and centering");
+        viewer.SetTool(Tool.Blur);viewer.UpdateLayout();
+        int before=surface.BrushSize;double zoom=surface.Zoom;
+        surface.HandleWheel(point,120,ModifierKeys.Control);
+        Verification.Require(surface.BrushSize==before+4&&surface.Zoom==zoom,"Ctrl+wheel did not resize brush independently");
+        for(int i=0;i<8;i++)surface.HandleWheel(point,-15,ModifierKeys.Control);
+        Verification.Require(surface.BrushSize==before,"High-resolution wheel deltas lost");
+        surface.HandleWheel(point,-32000,ModifierKeys.Control);
+        Verification.Require(surface.BrushSize==1,"Brush minimum");
+        surface.HandleWheel(point,32000,ModifierKeys.Control);
+        Verification.Require(surface.BrushSize==512,"Brush maximum");
+        surface.HandleWheel(point,(before-512)*30,ModifierKeys.Control);
+        surface.HandleWheel(point,120,ModifierKeys.None);
+        Verification.Require(surface.Zoom!=zoom&&surface.BrushSize==before&&surface.Mask!.Data.All(x=>x==0),"Wheel altered mask or brush unexpectedly");
+        viewer.SetTool(Tool.View);surface.Fit();
+        log("PASS double-click restores fitted bounds; Ctrl+wheel updates brush and slider, honors fractional deltas and limits; plain wheel zooms");
     }
 
     static async Task CheckSaveButton(Viewer viewer,string folder,Action<string> log){

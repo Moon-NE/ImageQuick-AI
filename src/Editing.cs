@@ -38,7 +38,7 @@ internal sealed partial class Viewer
                 await GeometryTask(()=>Pixels.Crop(Pixels.Straighten(s,angle),r));});
             Cmd(L("重置裁剪","Reset crop","リセット"),()=>{CanvasView.ResetCrop();SetTool(Tool.Crop);});
         }else{
-            brush=Slider(parameters,L("笔刷直径 (px)","Brush diameter (px)","ブラシ径 (px)"),1,512,CanvasView.BrushSize,n=>CanvasView.BrushSize=n);
+            brush=Slider(parameters,L("笔刷直径 (px)","Brush diameter (px)","ブラシ径 (px)"),1,512,CanvasView.BrushSize,n=>{CanvasView.BrushSize=n;CanvasView.InvalidateVisual();});
             if(t!=Tool.Erase && t!=Tool.Mosaic)Slider(parameters,L("模糊强度","Blur strength","ぼかしの強さ"),0,100,intensity,n=>{intensity=n;QueuePreview();});
             if(t==Tool.Mosaic)Slider(parameters,L("马赛克块 (px)","Block size (px)","ブロック (px)"),2,128,block,n=>{block=n;QueuePreview();});
             if(t==Tool.Erase)Slider(parameters,L("遮罩扩展 (px)","Mask expansion (px)","マスク拡張 (px)"),0,24,expand,n=>expand=n);

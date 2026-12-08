@@ -31,6 +31,7 @@ internal sealed partial class Viewer:Window
         Icon=BitmapFrame.Create(new Uri("pack://application:,,,/ImageQuickAI;component/ImageQuickAI.ico"));
         Theme(this,opt);Content=root;AllowDrop=true;Build();
         CanvasView.ViewChanged+=Status;CanvasView.Stroke+=Stroke;CanvasView.BrushSize=opt.Brush;
+        CanvasView.BrushSizeRequested+=size=>{if(brush!=null)brush.Value=size;};
         PreviewKeyDown+=Keys;PreviewKeyUp+=(_,e)=>{if(e.Key==Key.Space && compare){compare=false;CanvasView.Comparison=null;CanvasView.InvalidateVisual();}};
         Drop+=async(_,e)=>{if(e.Data.GetData(DataFormats.FileDrop) is string[] p && p.Length>0)await Open(p[0]);};
         Closing+=ClosingWindow;Closed+=(_,_)=>{idle.Stop();load.Cancel();CancelWork();ai.Dispose();};

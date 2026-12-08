@@ -15,12 +15,14 @@ internal sealed class Surface:FrameworkElement
         set{
             if(tool==value)return;
             bool refit=fit && (tool==Tool.Crop || value==Tool.Crop);
-            tool=value;hot=CropPart.None;
+            tool=value;hot=CropPart.None;brushWheelRemainder=0;
             if(refit)Fit();else InvalidateVisual();
         }
     }
     internal bool ShowMask=true,Subtract;internal int BrushSize=48;internal double MaskOpacity=.42,Ratio;
     internal Int32Rect Crop;internal event Action<bool>? Stroke;internal event Action? ViewChanged;
+    internal event Action<int>? BrushSizeRequested;
+    int brushWheelRemainder;
     enum CropPart { TopLeft,TopRight,BottomLeft,BottomRight,Move,Create,None }
     const double GripReach=24;
     static readonly CropPart[] Corners=[CropPart.TopLeft,CropPart.TopRight,CropPart.BottomLeft,CropPart.BottomRight];
@@ -31,7 +33,7 @@ internal sealed class Surface:FrameworkElement
     internal double Zoom=>scale*VisualTreeHelper.GetDpi(this).DpiScaleX;
     internal Surface(){
         ClipToBounds=true;Focusable=true;SizeChanged+=(_,_)=>{if(fit)Fit();else InvalidateVisual();};
-        MouseWheel+=(_,e)=>{ZoomAt(e.GetPosition(this),Math.Pow(1.16,e.Delta/120d));e.Handled=true;};
+        MouseWheel+=(_,e)=>{HandleWheel(e.GetPosition(this),e.Delta,Keyboard.Modifiers);e.Handled=true;};
         MouseDown+=OnDown;MouseMove+=OnMove;MouseUp+=OnUp;
         MouseLeave+=(_,_)=>{hot=CropPart.None;InvalidateVisual();};
         LostMouseCapture+=(_,_)=>{down=false;InvalidateVisual();};
@@ -55,6 +57,19 @@ internal sealed class Surface:FrameworkElement
         base.OnDpiChanged(oldDpi,newDpi);if(fit)Fit();else ZoomAt(new(ActualWidth/2,ActualHeight/2),oldDpi.DpiScaleX/newDpi.DpiScaleX);
     }
     internal void ActualPixels()=>ZoomAt(new(ActualWidth/2,ActualHeight/2),1/Zoom);
+    internal void HandleWheel(Point position,int delta,ModifierKeys modifiers){
+        pointer=position;
+        if(Mask!=null && Tool is (Tool.Erase or Tool.Blur or Tool.Mosaic or Tool.Background) && modifiers.HasFlag(ModifierKeys.Control)){
+            const int unitsPerPixel=120/4;
+            long units=(long)delta+brushWheelRemainder;
+            int size=(int)Math.Clamp(BrushSize+units/unitsPerPixel,1L,512L);
+            brushWheelRemainder=(size==1 && units<0 || size==512 && units>0)?0:(int)(units%unitsPerPixel);
+            if(size!=BrushSize)BrushSizeRequested?.Invoke(size);
+            return;
+        }
+        brushWheelRemainder=0;
+        ZoomAt(position,Math.Pow(1.16,delta/120d));
+    }
     internal void ZoomAt(Point p,double factor){if(Source==null)return;fit=false;var a=ToPixel(p);scale=Math.Clamp(scale*factor,.005,64);ox=p.X-a.X*scale;oy=p.Y-a.Y*scale;InvalidateVisual();ViewChanged?.Invoke();}
     Point ToPixel(Point p)=>new((p.X-ox)/scale,(p.Y-oy)/scale);
     internal void SetCropSize(int w,int h){if(Source==null)return;w=Math.Clamp(w,1,Source.PixelWidth);h=Math.Clamp(h,1,Source.PixelHeight);
@@ -97,6 +112,9 @@ internal sealed class Surface:FrameworkElement
     }
     void OnDown(object sender,MouseButtonEventArgs e){
         if(Source==null)return;Focus();pointer=e.GetPosition(this);last=pointer;
+        if(Tool==Tool.View && e.ChangedButton==MouseButton.Left && e.ClickCount==2){
+            Fit();e.Handled=true;return;
+        }
         pan=Tool==Tool.View||e.ChangedButton!=MouseButton.Left;
         if(!pan){
             if(Tool==Tool.Crop){if(!BeginCropDrag(pointer))return;}
