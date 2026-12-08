@@ -1,0 +1,7 @@
+{
+  "imazen.webp.nativeruntime.win-x64.1.6.1.nupkg": "32df07f31f18b5f4e35409a73621d776d97761f4b601cbbbdc4efbacb6ab62f6",
+  "microsoft.ai.directml.1.15.4.nupkg": "4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9",
+  "microsoft.ml.onnxruntime.1.24.4.nupkg": "4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638",
+  "microsoft.ml.onnxruntime.directml.1.24.4.nupkg": "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681",
+  "microsoft.ml.onnxruntime.gpu.windows.1.24.4.nupkg": "e897a13d318483e71e1eef91005634846201ab50bc6a582ae913dc5a6ccc0240"
+}

@@ -1,0 +1,11 @@
+.build/
+artifacts/
+assets/base/
+assets/cuda/
+src/bin/
+src/obj/
+evidence/
+/验收报告.md
+__pycache__/
+*.bak
+

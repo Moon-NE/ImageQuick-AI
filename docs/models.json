@@ -1,0 +1,35 @@
+{
+  "models": [
+    {
+      "name": "Big-LaMa FP32, batch-one DirectML layout",
+      "file": "models/inpainting/lama.onnx",
+      "revision": "Carve c3c0c9e468934d62e79c329e35d82dd09ff8c444 + ImageQuick layout 1",
+      "source": "https://huggingface.co/Carve/LaMa-ONNX/tree/c3c0c9e468934d62e79c329e35d82dd09ff8c444",
+      "license": "Apache-2.0",
+      "sha256": "d77be63dfd246494604f1d90cf8f3ebc96533363878ed30b440b5d383b5282fe",
+      "upstream_sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+      "input": "image float32 1x3x512x512 RGB [0,1], mask float32 1x1x512x512 (1=inpaint)",
+      "output": "float32 RGB 1x3x512x512 in [0,255]",
+      "providers": [
+        "CPU",
+        "DirectML",
+        "CUDA"
+      ]
+    },
+    {
+      "name": "U²-NetP",
+      "file": "models/segmentation/u2netp.onnx",
+      "revision": "rembg cd3a3d6767a7859efea31ef0f2f373582cf06d82",
+      "source": "https://huggingface.co/tomjackson2023/rembg/tree/cd3a3d6767a7859efea31ef0f2f373582cf06d82",
+      "license": "Apache-2.0 (upstream U-2-Net), rembg MIT",
+      "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+      "input": "input.1 float32 1x3x320x320 RGB / max(RGB), ImageNet channel mean/std",
+      "output": "1959 first saliency head, float32 1x1x320x320, min/max normalized to a foreground matte",
+      "providers": [
+        "CPU",
+        "DirectML",
+        "CUDA"
+      ]
+    }
+  ]
+}
