@@ -12,8 +12,11 @@ internal sealed partial class Viewer
         Tool.Background=>L("背景虚化","Background blur","背景ぼかし"),Tool.Mosaic=>L("马赛克","Mosaic","モザイク"),
         Tool.Crop=>L("裁剪","Crop","切り抜き"),_=>L("浏览","View","表示")};
     internal void SetTool(Tool t){
-        if(Doc==null||saving||transitioning||closing)return;CancelWork();editing=t!=Tool.View;grid=false;CanvasView.Tool=t;CanvasView.Preview=null;
-        CanvasView.Subtract=false;CanvasView.ShowMask=t!=Tool.Background;CanvasView.SetMask(editing && t!=Tool.Crop?new Mask(Doc.Current.PixelWidth,Doc.Current.PixelHeight):null);
+        if(Doc==null||saving||transitioning||closing)return;SelectTool(t);
+    }
+    void SelectTool(Tool t){
+        CancelWork();editing=t!=Tool.View;grid=false;CanvasView.Tool=t;CanvasView.Preview=null;
+        CanvasView.Subtract=false;CanvasView.ShowMask=t!=Tool.Background;CanvasView.SetMask(editing && t!=Tool.Crop?new Mask(Doc!.Current.PixelWidth,Doc.Current.PixelHeight):null);
         CanvasView.ResetCrop();CanvasView.Ratio=0;Panel();Status();if(t==Tool.Background)_=Recognize();
     }
     void Panel(){

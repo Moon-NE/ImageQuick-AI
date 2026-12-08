@@ -22,6 +22,7 @@ internal sealed partial class Viewer:Window
     readonly StackPanel welcome=new(){HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
     readonly DispatcherTimer idle=new(){Interval=TimeSpan.FromSeconds(20)};
     Button edit=null!,save=null!,undo=null!,redo=null!; Border paramBox=null!,toolBox=null!,stripBox=null!;StackPanel? statusRow;
+    Border footerBar=null!;Button footerToggle=null!;bool footerCollapsed;
     CancellationTokenSource load=new(),job=new(),preview=new(); string diskHash="",folder="";bool transitioning,working,saving,selecting,allowClose,editing,compare,grid,closing;
     int intensity=55,block=16,feather=3,expand=3;long revision;Slider? brush;TextBox? cropInput;
     WindowStyle oldStyle;WindowState oldState;bool full;Point? savedPosition;
@@ -71,8 +72,18 @@ internal sealed partial class Viewer:Window
         BuildAlbum();stage.Children.Add(album);
         var foot=new DockPanel();statusRow=Row();statusRow.Children.Add(Button("−","",()=>CanvasView.ZoomAt(new(CanvasView.ActualWidth/2,CanvasView.ActualHeight/2),1/1.2)));statusRow.Children.Add(Button("100%","",CanvasView.ActualPixels));statusRow.Children.Add(Button("+","",()=>CanvasView.ZoomAt(new(CanvasView.ActualWidth/2,CanvasView.ActualHeight/2),1.2)));
         statusRow.Children.Add(Button(L("适应","Fit","全体"),"",CanvasView.Fit));statusRow.Children.Add(Button("","\uE838",Reveal,L("在资源管理器中显示","Show in Explorer","エクスプローラーで表示")));
-        DockPanel.SetDock(statusRow,Dock.Right);foot.Children.Add(statusRow);var stats=Row();counter.Margin=new(6,0,12,0);stats.Children.Add(counter);title.MaxWidth=260;title.TextTrimming=TextTrimming.CharacterEllipsis;title.TextWrapping=TextWrapping.NoWrap;stats.Children.Add(title);info.Margin=new(12,0,0,0);stats.Children.Add(info);task.Margin=new(10,0,0,0);stats.Children.Add(task);foot.Children.Add(stats);Add(root,Bar(foot,"Panel","top"),3);
+        DockPanel.SetDock(statusRow,Dock.Right);foot.Children.Add(statusRow);var stats=Row();counter.Margin=new(6,0,12,0);stats.Children.Add(counter);title.MaxWidth=260;title.TextTrimming=TextTrimming.CharacterEllipsis;title.TextWrapping=TextWrapping.NoWrap;stats.Children.Add(title);info.Margin=new(12,0,0,0);stats.Children.Add(info);task.Margin=new(10,0,0,0);stats.Children.Add(task);foot.Children.Add(stats);
+        var footer=new DockPanel();footer.SetResourceReference(BackgroundProperty,"Panel");
+        footerToggle=new Button{Name="FooterToggle",MinWidth=58,Padding=new(8,2,8,2),VerticalAlignment=VerticalAlignment.Center};
+        footerToggle.Click+=(_,_)=>{footerCollapsed=!footerCollapsed;LabelFooterToggle();Status();if(!footerCollapsed)SelectIndex();};
+        LabelFooterToggle();DockPanel.SetDock(footerToggle,Dock.Right);footer.Children.Add(footerToggle);
+        footerBar=Bar(foot,"Panel","top");footerBar.Name="ImageDetails";footer.Children.Add(footerBar);Add(root,footer,3);
         SetupStrip();stripBox=Bar(strip,"Shell","top");Add(root,stripBox,4);Status();
+    }
+    void LabelFooterToggle(){
+        footerToggle.Content=footerCollapsed?L("▴ 展开","▴ Show","▴ 表示"):L("▾ 收起","▾ Hide","▾ 隠す");
+        string tip=footerCollapsed?L("展开图片信息和缩略图","Show image details and thumbnails","画像情報とサムネイルを表示"):L("收起图片信息和缩略图","Hide image details and thumbnails","画像情報とサムネイルを隠す");
+        footerToggle.ToolTip=tip;System.Windows.Automation.AutomationProperties.SetName(footerToggle,tip);
     }
     void SetupStrip(){
         strip.SetResourceReference(BackgroundProperty,"Shell");strip.BorderThickness=new(0);strip.Height=opt.Thumb;strip.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Auto);strip.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
@@ -82,7 +93,7 @@ internal sealed partial class Viewer:Window
         strip.SelectionChanged-=Selected;strip.SelectionChanged+=Selected;
     }
     async void Selected(object sender,SelectionChangedEventArgs e){if(!selecting&&strip.SelectedIndex>=0){int i=strip.SelectedIndex;if(!await Navigate(i))SelectIndex();}}
-    void SelectIndex(){selecting=true;strip.SelectedIndex=Index;if(Index>=0)strip.ScrollIntoView(Files[Index]);selecting=false;}
+    void SelectIndex(){selecting=true;strip.SelectedIndex=Index;if(Index>=0&&!footerCollapsed&&!grid)strip.ScrollIntoView(Files[Index]);selecting=false;}
     void BuildAlbum(){
         album.BorderThickness=new(0);album.SetResourceReference(BackgroundProperty,"Stage");album.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);VirtualizingPanel.SetVirtualizationMode(album,VirtualizationMode.Recycling);
         var row=new FrameworkElementFactory(typeof(AlbumRow));album.ItemTemplate=new DataTemplate{VisualTree=row};album.Visibility=Visibility.Collapsed;
@@ -116,7 +127,9 @@ internal sealed partial class Viewer:Window
         bool has=Doc!=null&&Index>=0;welcome.Visibility=has?Visibility.Collapsed:Visibility.Visible;
         foreach(var b in stage.Children.OfType<Button>())b.Visibility=has&&!grid?Visibility.Visible:Visibility.Collapsed;
         album.Visibility=grid?Visibility.Visible:Visibility.Collapsed;toolBox.Visibility=editing&&!grid?Visibility.Visible:Visibility.Collapsed;paramBox.Visibility=toolBox.Visibility;
-        stripBox.Visibility=has&&!grid?Visibility.Visible:Visibility.Collapsed;save.IsEnabled=has&&Doc!.Dirty&&!saving&&!working;undo.IsEnabled=has&&Doc!.CanUndo&&!working;redo.IsEnabled=has&&Doc!.CanRedo&&!working;edit.IsEnabled=has&&!saving;
+        footerToggle.Visibility=has?Visibility.Visible:Visibility.Collapsed;
+        footerBar.Visibility=has&&!footerCollapsed?Visibility.Visible:Visibility.Collapsed;
+        stripBox.Visibility=has&&!footerCollapsed&&!grid?Visibility.Visible:Visibility.Collapsed;save.IsEnabled=has&&Doc!.Dirty&&!saving&&!working;undo.IsEnabled=has&&Doc!.CanUndo&&!working;redo.IsEnabled=has&&Doc!.CanRedo&&!working;edit.IsEnabled=has&&!saving;
         if(!has){counter.Text="";title.Text="";info.Text="";return;}
         counter.Text=(Index+1)+" / "+Files.Length;title.Text=(Doc!.Dirty?"●  ":"")+Path.GetFileName(Files[Index]);Title=title.Text+"  ·  ImageQuick AI";
         var s=Doc.Current;long len=fileLength;
@@ -148,6 +161,7 @@ internal sealed partial class Viewer:Window
                 await Task.Run(()=>Codec.Save(doc.Original,doc.Current,path,expected,opt.Backup,quality));
             if(same){fileLength=new FileInfo(path).Length;diskHash=hash;doc.MarkSaved();Gallery.Pictures.Clear();Gallery.Thumbnails.Clear();strip.Items.Refresh();SelectIndex();}
             else{var f=Path.GetDirectoryName(path)!;var files=await Task.Run(()=>Gallery.Scan(f,opt.Sort));var pic=await Gallery.Load(path,CancellationToken.None);folder=f;Files=files;selecting=true;strip.ItemsSource=files;selecting=false;ShowPicture(Array.FindIndex(files,x=>string.Equals(path,x,StringComparison.OrdinalIgnoreCase)),pic);}
+            if(editing)SelectTool(Tool.View);
             task.Text=L("已保存","Saved","保存済み");return true;
         }catch(Exception ex){Message(ex.Message);return false;}finally{saving=false;Status();}
     }
@@ -156,19 +170,29 @@ internal sealed partial class Viewer:Window
     void Pick(){var d=new OpenFileDialog{Filter="Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff"};if(d.ShowDialog(this)==true)_=Open(d.FileName);}
     void Folder(){var d=new OpenFolderDialog();if(d.ShowDialog(this)==true)_=Open(d.FolderName);}
     void Reveal(){if(Index>=0)Process.Start(new ProcessStartInfo("explorer.exe"){ArgumentList={"/select,"+Files[Index]},UseShellExecute=false});}
-    async Task Delete(){if(Index<0||saving||transitioning)return;
-        if(MessageBox.Show(this,L("将这张图片移入回收站？","Move this image to the Recycle Bin?","この画像をごみ箱に移動しますか？"),Title,MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
-        transitioning=true;try{if(!await Leave())return;CancelWork();string path=Files[Index];FileSystem.DeleteFile(path,UIOption.OnlyErrorDialogs,RecycleOption.SendToRecycleBin);
+    async Task Delete(){
+        if(Index<0||saving||transitioning||closing)return;
+        transitioning=true;
+        try{
+            CancelWork();load.Cancel();
+            int removed=Index;string path=Files[removed];
+            FileSystem.DeleteFile(path,UIOption.OnlyErrorDialogs,RecycleOption.SendToRecycleBin,UICancelOption.ThrowException);
             Files=Files.Where(f=>f!=path).ToArray();selecting=true;strip.ItemsSource=Files;selecting=false;
-            if(Files.Length==0){Index=-1;Doc=null;editing=grid=false;CanvasView.Reset(null);}else{int i=Math.Min(Index,Files.Length-1);ShowPicture(i,await Gallery.Load(Files[i],CancellationToken.None));}
-        }catch(Exception ex){Message(ex.Message);}finally{transitioning=false;Status();}}
+            Index=-1;Doc=null;editing=grid=compare=false;CanvasView.Tool=Tool.View;CanvasView.Reset(null);Title="ImageQuick AI";
+            if(Files.Length>0){
+                int next=Math.Min(removed,Files.Length-1);
+                try{ShowPicture(next,await Gallery.Load(Files[next],CancellationToken.None));}
+                catch{grid=true;GridItems();throw;}
+            }
+        }catch(OperationCanceledException){}catch(Exception ex){Message(ex.Message);}finally{transitioning=false;Status();}
+    }
     void Screen(){if(!full){oldStyle=WindowStyle;oldState=WindowState;savedPosition=new(Left,Top);WindowStyle=WindowStyle.None;WindowState=WindowState.Maximized;}
         else{WindowStyle=oldStyle;WindowState=oldState;if(oldState==WindowState.Normal && savedPosition is {} p){Left=p.X;Top=p.Y;}}full=!full;}
     void History(bool forward){if(Doc==null||saving||transitioning)return;CancelWork();if(forward)Doc.Redo();else Doc.Undo();RefreshEdit();}
     async void Keys(object s,KeyEventArgs e){
         if(Keyboard.FocusedElement is TextBox||Keyboard.FocusedElement is ComboBox)return;bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control),shift=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         if(ctrl){switch(e.Key){case Key.O:Pick();break;case Key.S:await Save(shift);break;case Key.Z:History(shift);break;case Key.Y:History(true);break;default:return;}}
-        else switch(e.Key){case Key.Left:await Navigate(Index-1);break;case Key.Right:await Navigate(Index+1);break;case Key.E:SetTool(Tool.Erase);break;case Key.B:SetTool(Tool.Blur);break;case Key.G:SetTool(Tool.Background);break;case Key.M:SetTool(Tool.Mosaic);break;case Key.C:SetTool(Tool.Crop);break;case Key.R:Geometry(1);break;case Key.Delete:await Delete();break;case Key.F11:Screen();break;
+        else switch(e.Key){case Key.Left:await Navigate(Index-1);break;case Key.Right:await Navigate(Index+1);break;case Key.E:SetTool(Tool.Erase);break;case Key.B:SetTool(Tool.Blur);break;case Key.G:SetTool(Tool.Background);break;case Key.M:SetTool(Tool.Mosaic);break;case Key.C:SetTool(Tool.Crop);break;case Key.R:Geometry(1);break;case Key.Delete:e.Handled=true;if(!e.IsRepeat)await Delete();return;case Key.F11:Screen();break;
             case Key.Escape:if(working)CancelWork();else if(grid)ToggleGrid();else if(editing)SetTool(Tool.View);else if(full)Screen();break;
             case Key.Space:if(Doc!=null&&!e.IsRepeat){compare=true;CanvasView.Comparison=Doc.Original.Image;CanvasView.InvalidateVisual();}break;
             case Key.OemOpenBrackets:case Key.OemCloseBrackets:if(brush!=null)brush.Value=Math.Clamp(brush.Value+(e.Key==Key.OemCloseBrackets?4:-4),1,512);break;default:return;}

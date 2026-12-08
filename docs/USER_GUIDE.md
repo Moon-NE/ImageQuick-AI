@@ -6,7 +6,7 @@
 
 Extract the portable ZIP, then open `ImageQuickAI.exe`. To switch the interface to English on first launch, open the gear icon (**设置**), select **English** under **界面语言**, and restart.
 
-Drag a folder or one of its images into the window. Press the arrow keys to browse the folder, or open the thumbnail grid. The viewer supports PNG, JPEG, static WebP, BMP, and TIFF. Scroll to zoom around the pointer. Use **100%** to inspect individual pixels. Press **Delete** and confirm to send an unwanted image to the Recycle Bin.
+Drag a folder or one of its images into the window. Press the arrow keys to browse the folder, or open the thumbnail grid. The viewer supports PNG, JPEG, static WebP, BMP, and TIFF. Scroll to zoom around the pointer. Use **100%** to inspect individual pixels. Use the bottom-right toggle to hide or show image details and thumbnails. Press **Delete** once to send the current image to the Recycle Bin and discard its unsaved edits.
 
 ## Repair or obscure a detail
 
@@ -18,7 +18,7 @@ Drag a folder or one of its images into the window. Press the arrow keys to brow
 
 ## Save a PNG for reuse in ComfyUI
 
-Press **Ctrl+S** to overwrite the current file or **Ctrl+Shift+S** to save a copy. Choose PNG when you want to keep a PNG's embedded generation data. The encoder preserves its original text chunks, including compressed text, and verifies the saved pixels and metadata before replacing the file. Dropping the edited PNG into ComfyUI loads the original graph. Cropping and brush strokes affect the saved pixels and are not added as graph nodes.
+Press **Ctrl+S** to overwrite the current file and return to browsing, or **Ctrl+Shift+S** to save a copy. Choose PNG when you want to keep a PNG's embedded generation data. The encoder preserves its original text chunks, including compressed text, and verifies the saved pixels and metadata before replacing the file. Dropping the edited PNG into ComfyUI loads the original graph. Cropping and brush strokes affect the saved pixels and are not added as graph nodes.
 
 Settings include backups on overwrite and automatic saving when switching images. JPEG and lossy WebP are re-encoded at the selected quality. When editing a multi-frame file, save the current frame to a new file.
 

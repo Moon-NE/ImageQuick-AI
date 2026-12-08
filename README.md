@@ -4,7 +4,9 @@ English · [简体中文](README.zh-CN.md)
 
 ImageQuick AI is a lightweight, offline image viewer and editor for Windows 11. Drop in a folder of ComfyUI renders, use the arrow keys to pick a keeper, and brush out anything that distracts from it. Save the edit as a PNG and you can still drop it back into ComfyUI to recover the original workflow.
 
-I built ImageQuick AI after a Windows 11 Photos update. On my images, object removal sometimes left a visible outline or a smear where the object had been. I wanted a viewer that could handle the whole job in one window, from sorting a batch to repairing a small patch of background. ImageQuick AI keeps browsing lightweight by loading its AI models only when an edit needs them.
+I often generate a whole folder of images in ComfyUI and go through them one at a time with the arrow keys. When I find a keeper, I usually just want to brush out a small blemish, save it, and move on to the next image.
+
+After a Windows 11 update, I found that the Photos app sometimes left part of an object behind or a visible mark on the background. I tried other AI editors that did a good job on the repair, but browsing a folder one image at a time felt cumbersome. I used **astra-6.2** to develop ImageQuick AI so I could browse, retouch, and save in the same window. Browsing loads only the viewer components. The AI models load locally when I use an AI tool.
 
 ## Download
 
@@ -18,10 +20,10 @@ NVIDIA users can also install the optional CUDA 12 add-on. Extract the add-on an
 
 | Task | How to do it |
 |---|---|
-| Pick a render | Drop a folder into the window. Browse with **← / →** or use the thumbnail grid. **Delete** moves the current image to the Recycle Bin after confirmation. |
+| Pick a render | Drop a folder into the window. Browse with **← / →** or use the thumbnail grid. Use the bottom-right toggle to hide or show image details and thumbnails. **Delete** sends the current image straight to the Recycle Bin. |
 | Remove an object | Press **E** and paint over the object and its shadow. Big-LaMa fills the area using the surrounding image. Adjust mask expansion and feathering around edges. Hold **Space** to compare with the original, or press **Ctrl+Z** to try again. |
 | Pixelate an area | Press **M**, choose the mosaic block size, and brush over the detail you want to obscure. Local blur, background blur, and crop tools are also available. |
-| Keep a ComfyUI workflow | Open a PNG with an embedded workflow, edit it, then save as PNG. The app preserves the original `workflow`, `prompt`, and other embedded text chunks. Reopening the edited PNG in ComfyUI restores the graph that generated the original image. |
+| Keep a ComfyUI workflow | Open a PNG with an embedded workflow, edit it, then save as PNG. **Ctrl+S** saves and returns to browsing. The app preserves the original `workflow`, `prompt`, and other embedded text chunks. Reopening the edited PNG in ComfyUI restores the graph that generated the original image. |
 
 The station lamp on the left was removed with the erase brush. The right panel shows how the model filled in the background around the roof beams.
 
