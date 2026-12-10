@@ -14,7 +14,7 @@ After a Windows 11 update, I found that the Photos app sometimes left part of an
 
 The first launch uses Simplified Chinese. For English, open the gear icon **设置**, find **界面语言**, choose **English**, and restart the app.
 
-NVIDIA users can also install the optional CUDA 12 add-on. Extract the add-on and merge its `providers` and `licenses` folders into the folder containing the EXE. [Download the CUDA add-on](https://github.com/Moon-NE/ImageQuick-AI/releases/latest/download/ImageQuickAI-CUDA12-win-x64.zip)
+NVIDIA users can also install the optional CUDA 12 add-on. Extract the add-on and merge its `providers` and `licenses` folders into the folder containing the EXE. [Download the CUDA add-on](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.0.0/ImageQuickAI-CUDA12-win-x64.zip)
 
 ## From a folder of renders to a finished PNG
 

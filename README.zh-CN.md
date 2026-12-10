@@ -12,7 +12,7 @@ Windows 11 更新后，我用新版系统「照片」擦除物体，有时物体
 
 下载并完整解压 **Windows x64 便携版**，双击 `ImageQuickAI.exe` 即可打开。主包自带模型、.NET 运行时和 CPU、DirectML 后端，可以离线修图。[下载便携版](https://github.com/Moon-NE/ImageQuick-AI/releases/latest/download/ImageQuickAI-win-x64.zip)
 
-使用 NVIDIA 显卡且希望启用 CUDA 时，可将扩展包中的 `providers` 和 `licenses` 合并到 EXE 所在目录。[下载可选 CUDA 12 扩展](https://github.com/Moon-NE/ImageQuick-AI/releases/latest/download/ImageQuickAI-CUDA12-win-x64.zip)
+使用 NVIDIA 显卡且希望启用 CUDA 时，可将扩展包中的 `providers` 和 `licenses` 合并到 EXE 所在目录。[下载可选 CUDA 12 扩展](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.0.0/ImageQuickAI-CUDA12-win-x64.zip)
 
 | 想做什么 | 在编辑器里怎么做 |
 |---|---|

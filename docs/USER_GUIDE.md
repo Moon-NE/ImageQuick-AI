@@ -10,10 +10,12 @@ Drag a folder or one of its images into the window. Press the arrow keys to brow
 
 ## Repair or obscure a detail
 
+Select **AI repair** or **Crop** beside **Edit** to open either tool directly. Drag the ImageQuick AI name or an empty part of the top bar to move the window. Double-click the same area to maximize or restore it.
+
 - **Object removal (E).** Paint over the object and its shadow. With any mask brush, hold **Ctrl** and scroll up to widen the brush or down to narrow it (4 pixels per wheel notch). **[** and **]** also adjust the diameter. Mask expansion can cover a thin outline, and feathering softens the transition at the boundary. To paint several regions before running the model, turn off automatic application on mouse release and apply the mask when ready.
 - **Mosaic (M) and local blur (B).** Choose a block size or blur strength, then paint over the area. Mosaic block sizes are measured in source-image pixels.
 - **Background blur (G).** The app detects the foreground. Show the mask and brush in any missed parts of the subject, or remove areas the model selected by mistake. Adjust the blur strength and apply.
-- **Crop (C).** Drag the corner handles or move the crop from its center. Use a preset aspect ratio or enter a pixel size. Press **R** to rotate clockwise by 90 degrees.
+- **Crop (C).** Drag any corner or edge midpoint to resize, or drag inside the crop to move it. A hint appears beside the pointer when the crop is within 2% of a common aspect ratio. Choose a preset or enter a pixel size for precise framing. Click **Save** or press **Ctrl+S** to save the crop and straightening angle together. Choose **Apply crop** to continue editing before saving.
 - **Compare and revise.** Hold **Space** to see the image as it looked when opened. Press **Ctrl+Z** to undo or **Ctrl+Y** to redo.
 
 ## Save a PNG for reuse in ComfyUI
@@ -21,6 +23,10 @@ Drag a folder or one of its images into the window. Press the arrow keys to brow
 Press **Ctrl+S** to overwrite the current file and return to browsing, or **Ctrl+Shift+S** to save a copy. Choose PNG when you want to keep a PNG's embedded generation data. The encoder preserves its original text chunks, including compressed text, and verifies the saved pixels and metadata before replacing the file. Dropping the edited PNG into ComfyUI loads the original graph. Cropping and brush strokes affect the saved pixels and are not added as graph nodes.
 
 Settings include backups on overwrite and automatic saving when switching images. JPEG and lossy WebP are re-encoded at the selected quality. When editing a multi-frame file, save the current frame to a new file.
+
+## Software updates
+
+Open **Settings** to check the latest stable release on GitHub. When a newer version is available, select **Download portable app** to download it in your browser. Enable **Check for updates at startup** to see the new version beside the settings icon when you open the app.
 
 ## Local AI processing
 

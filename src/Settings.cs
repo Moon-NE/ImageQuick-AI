@@ -20,6 +20,63 @@ internal static class Adapters
 }
 internal sealed partial class Viewer
 {
+    Task<(ReleaseInfo? Latest,bool Failed)>? updateCheck;
+
+    Task<(ReleaseInfo? Latest,bool Failed)> CheckForUpdates(){
+        if(updateCheck is {IsCompleted:false})return updateCheck;
+        return updateCheck=ReadLatest();
+    }
+    async Task<(ReleaseInfo?,bool)> ReadLatest(){
+        try{
+            var latest=await Updates.Latest();
+            var row=(StackPanel)settingsButton.Content;
+            if(row.Children.Count>1)row.Children.RemoveAt(1);
+            string tip=L("设置","Settings","設定");
+            if(latest!=null&&latest.Version>Updates.Current){
+                tip=L("有新版本","Update available","更新があります")+" · v"+latest.Version;
+                var notice=Text("v"+latest.Version,12,"Accent");notice.Margin=new(6,0,0,0);row.Children.Add(notice);
+            }
+            settingsButton.ToolTip=tip;System.Windows.Automation.AutomationProperties.SetName(settingsButton,tip);
+            return (latest,false);
+        }catch(Exception ex) when(ex is System.Net.Http.HttpRequestException or OperationCanceledException or IOException
+            or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or InvalidDataException){
+            return (null,true);
+        }
+    }
+    void UpdateSettings(Window window,Panel panel){
+        panel.Children.Add(Text(L("当前版本","Current version","現在のバージョン")+"  v"+Updates.Current));
+        Check(panel,L("启动时检查更新","Check for updates at startup","起動時に更新を確認"),opt.CheckUpdatesOnStartup,b=>opt.CheckUpdatesOnStartup=b);
+        var row=Row();panel.Children.Add(row);
+        var status=Text("",13);panel.Children.Add(status);
+        var check=new Button{Content=L("检查更新","Check for updates","更新を確認")};
+        row.Children.Add(check);
+        string url=Updates.ReleasesUrl;
+        var download=new Button{Visibility=Visibility.Collapsed};
+        download.Click+=(_,_)=>{
+            try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+            catch(System.ComponentModel.Win32Exception ex){status.Text=ex.Message;}
+        };
+        row.Children.Add(download);
+        check.Click+=async(_,_)=>await Refresh();
+        async Task Refresh(){
+            check.IsEnabled=false;download.Visibility=Visibility.Collapsed;
+            status.Text=L("正在检查 GitHub…","Checking GitHub…","GitHub を確認中…");
+            var (latest,failed)=await CheckForUpdates();
+            check.IsEnabled=true;
+            if(failed||latest==null){
+                status.Text=failed?L("无法连接或读取版本信息，可重试或查看发布页。","Could not read the release information. Retry or open GitHub Releases.","リリース情報を取得できません。再試行するか、公開ページを開いてください。"):
+                    L("暂未找到公开的正式版。","No public stable release found.","公開済みの正式版が見つかりません。");
+            }else if(latest.Version<=Updates.Current){
+                status.Text=L("GitHub 上没有更新的正式版。","No newer release on GitHub.","GitHub に新しい正式版はありません。");
+                return;
+            }else status.Text=L("发现新版本","Update available","新しいバージョンがあります")+"  v"+latest.Version;
+            url=latest?.DownloadUrl??Updates.ReleasesUrl;
+            download.Content=latest?.HasPackage==true?L("下载便携版","Download portable app","ポータブル版をダウンロード"):
+                L("打开 GitHub 发布页","Open GitHub Releases","GitHub リリースを開く");
+            download.Visibility=Visibility.Visible;
+        }
+        window.Loaded+=async(_,_)=>await Refresh();
+    }
     bool SaveOptions(string fmt,ref int quality){
         var w=new Window{Owner=this,Title=L("保存选项","Save options","保存設定"),Width=440,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize};Theme(w,opt);
         var p=new StackPanel{Margin=new(20)};w.Content=p;
@@ -32,6 +89,7 @@ internal sealed partial class Viewer
         var w=new Window{Owner=this,Title=L("设置","Settings","設定"),Width=540,Height=690,MaxHeight=SystemParameters.WorkArea.Height-40,WindowStartupLocation=WindowStartupLocation.CenterOwner};Theme(w,opt);
         var p=new StackPanel{Margin=new(20,10,20,16)};w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         void Head(string text){var t=Text(text,18);t.FontWeight=FontWeights.SemiBold;t.Margin=new(0,18,0,6);p.Children.Add(t);}
+        Head(L("软件更新","Software updates","ソフトウェア更新"));UpdateSettings(w,p);
         Head(L("浏览","Viewer","表示"));
         Choice(p,L("界面语言（下次打开生效）","Language (next launch)","言語（次回起動時）"),["简体中文","English","日本語"],Array.IndexOf(new[]{"zh","en","ja"},opt.Language),i=>opt.Language=new[]{"zh","en","ja"}[i]);
         Choice(p,L("主题","Theme","テーマ"),[L("跟随系统","System","システム"),L("浅色","Light","ライト"),L("深色","Dark","ダーク")],Array.IndexOf(new[]{"System","Light","Dark"},opt.Theme),i=>{opt.Theme=new[]{"System","Light","Dark"}[i];Theme(this,opt);Theme(w,opt);});
@@ -75,7 +133,7 @@ internal sealed partial class Viewer
             catch(Exception ex){Message(ex.Message);}
         }));
         p.Children.Add(Button(L("完成","Done","完了"),"",w.Close));var old=opt.Sort;w.ShowDialog();
-        try{opt.Store();}catch(IOException ex){Message(ex.Message);}ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;Panel();
+        try{opt.Store();}catch(IOException ex){Message(ex.Message);}ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;if(CanvasView.Tool!=Tool.Crop)Panel();
         if(Index>=0&&old!=opt.Sort){var current=Files[Index];Files=Gallery.Scan(folder,opt.Sort);Index=Array.FindIndex(Files,f=>string.Equals(f,current,StringComparison.OrdinalIgnoreCase));selecting=true;strip.ItemsSource=Files;selecting=false;SelectIndex();}
         Preload();Status();
     }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -20,6 +21,7 @@ internal static class UiCheck
                 var sw=Stopwatch.StartNew();await viewer.Open(dir);Log("first image "+sw.ElapsedMilliseconds+" ms");await Task.Delay(450);viewer.UpdateLayout();var first=(System.Windows.Controls.ListBoxItem)viewer.Filmstrip.ItemContainerGenerator.ContainerFromIndex(0);var second=(System.Windows.Controls.ListBoxItem)viewer.Filmstrip.ItemContainerGenerator.ContainerFromIndex(1);
                 var a=first.TranslatePoint(new Point(),viewer.Filmstrip);var b=second.TranslatePoint(new Point(),viewer.Filmstrip);Verification.Require(b.X>a.X&&Math.Abs(b.Y-a.Y)<2,"Filmstrip layout");
                 viewer.ShowGrid();await Dispatcher.Yield(DispatcherPriority.ContextIdle);viewer.ShowGrid();Log("PASS horizontal filmstrip and folder grid");
+                await CheckMenuBar(viewer,Log);CheckReleaseVersions(Log);
                 await CheckFooter(viewer,Log);CheckPointerGestures(viewer,Log);sw.Restart();await viewer.Navigate(1);Log("preloaded navigation "+sw.ElapsedMilliseconds+" ms");Verification.Require(viewer.Index==1,"Navigate failed");
                 viewer.SetTool(Tool.Blur);viewer.CanvasView.Mask!.Line(new(140,130),new(300,260),35,false);await viewer.ApplyTool();Verification.Require(viewer.Doc!.Dirty,"Edit failed");
                 Verification.Require(await viewer.Save(false),"Save failed");Verification.Require(!viewer.Doc.Dirty,"Dirty after save");viewer.SetTool(Tool.Erase);viewer.CanvasView.Mask!.Line(new(60,60),new(74,82),9,false);var pending=viewer.ApplyTool();await Task.Delay(75);await viewer.Navigate(2);await pending;
@@ -29,9 +31,87 @@ internal static class UiCheck
                 Log("PASS WPF open / next / stroke apply / Ctrl+S save handler / next");
                 await CheckSaveButton(viewer,folder,Log);
                 CheckCropHandles(viewer,Log);
+                await CheckCropSave(viewer,folder,Log);
                 await CheckDelete(viewer,folder,Log);result=0;
             }catch(Exception ex){File.AppendAllText(resultPath,ex.ToString());}finally{app.Shutdown();}};
         app.Run(viewer);return result;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
+
+    static async Task CheckMenuBar(Viewer viewer,Action<string> log){
+        var handle=new WindowInteropHelper(viewer).Handle;
+        var bar=(Border)LogicalTreeHelper.FindLogicalNode(viewer,"MenuBar");
+        var repair=(Button)LogicalTreeHelper.FindLogicalNode(viewer,"RepairButton");
+        var crop=(Button)LogicalTreeHelper.FindLogicalNode(viewer,"CropButton");
+        IntPtr Coords(Visual visual,Point point){
+            var screen=visual.PointToScreen(point);
+            return new IntPtr(((int)screen.Y<<16)|((int)screen.X&0xffff));
+        }
+        var brandPoint=new Point(20,bar.ActualHeight/2);
+        var caption=Coords(bar,brandPoint);
+        Verification.Require(SendMessage(handle,0x84,IntPtr.Zero,caption)==2,"Menu bar did not hit native caption");
+        var initial=viewer.WindowState;
+        SendMessage(handle,0xA3,new IntPtr(2),caption);
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        Verification.Require(viewer.WindowState==WindowState.Maximized,"Caption double-click did not maximize");
+        SendMessage(handle,0xA3,new IntPtr(2),Coords(bar,brandPoint));
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        Verification.Require(viewer.WindowState==initial,"Caption double-click did not restore");
+        double width=viewer.Width;viewer.Width=viewer.MinWidth;viewer.UpdateLayout();
+        foreach(var button in new[]{repair,crop}){
+            var point=Coords(button,new(button.ActualWidth/2,button.ActualHeight/2));
+            Verification.Require(SendMessage(handle,0x84,IntPtr.Zero,point)==1,"Toolbar button captured by window caption");
+            var hit=viewer.InputHitTest(viewer.PointFromScreen(button.PointToScreen(new Point(button.ActualWidth/2,button.ActualHeight/2))));
+            Verification.Require(hit is Visual v&&button.IsAncestorOf(v),"Shortcut clipped at minimum width");
+        }
+        repair.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Verification.Require(viewer.CanvasView.Tool==Tool.Erase,"Repair shortcut");
+        viewer.SetTool(Tool.View);crop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Verification.Require(viewer.CanvasView.Tool==Tool.Crop,"Crop shortcut");
+        viewer.SetTool(Tool.View);viewer.Width=width;viewer.UpdateLayout();
+        log("PASS native caption hit test, double-click maximize/restore, clickable repair and crop at minimum window width");
+    }
+
+    static void CheckReleaseVersions(Action<string> log){
+        ReleaseInfo Release(string tag,string asset){
+            var data=System.Text.Json.JsonSerializer.SerializeToElement(new{tag_name=tag,assets=new[]{new{name=asset,state="uploaded"}}});
+            return Updates.Parse(data);
+        }
+        var next=Release("v1.10.0","ImageQuickAI-win-x64.zip");
+        Verification.Require(next.Version>new Version(1,9,9)&&next.HasPackage&&next.DownloadUrl==Updates.ReleasesUrl+"/download/v1.10.0/ImageQuickAI-win-x64.zip","Newer release or package resolution");
+        var same=Release("v1.10.0.0","source.zip");
+        Verification.Require(same.Version==next.Version&&!same.HasPackage&&same.DownloadUrl.StartsWith(Updates.ReleasesUrl+"/tag/"),"Equal release or page fallback");
+        Verification.Require(Release("v1.0.0","source.zip").Version<next.Version,"Older release");
+        log("PASS numeric release comparison, equal and older versions, Windows portable download and release-page fallback");
+    }
+
+    static async Task CheckCropSave(Viewer viewer,string folder,Action<string> log){
+        var path=Path.Combine(Directory.CreateDirectory(Path.Combine(folder,"direct-crop")).FullName,"source.png");
+        Verification.Png(path,Verification.Pattern(120,80));
+        await viewer.Open(path);
+        var surface=viewer.CanvasView;
+        var save=(Button)LogicalTreeHelper.FindLogicalNode(viewer,"SaveButton");
+        var crop=(Button)LogicalTreeHelper.FindLogicalNode(viewer,"CropButton");
+        crop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Verification.Require(!save.IsEnabled,"Untouched crop enabled save");
+        surface.SetCropSize(72,45);
+        crop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        viewer.UpdateLayout();
+        var panelSlider=(Slider)LogicalTreeHelper.FindLogicalNode(viewer,"StraightenAngle");
+        panelSlider.Value=6;
+        var before=viewer.Doc!.Current;
+        var expected=Pixels.Crop(Pixels.Straighten(before,6),surface.Crop);
+        Verification.Require(save.IsEnabled&&!viewer.Doc.Dirty&&surface.Crop.Width==72,"Pending crop did not enable Save or shortcut reset selection");
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var elapsed=Stopwatch.StartNew();
+        while(surface.Tool==Tool.Crop&&elapsed.Elapsed<TimeSpan.FromSeconds(10))await Task.Delay(20);
+        Verification.Require(surface.Tool==Tool.View&&!viewer.Doc.Dirty&&Codec.EqualPixels(expected,Codec.Read(path).Image),"Direct crop save or straighten mismatch");
+        viewer.Doc.Undo();
+        Verification.Require(ReferenceEquals(before,viewer.Doc.Current)&&!viewer.Doc.CanUndo,"Direct crop should be one undo step");
+        viewer.Doc.Redo();
+        log("PASS Save button applied pending crop and straighten in one step; verified decoded PNG pixels and undo");
     }
 
     static void CheckPointerGestures(Viewer viewer,Action<string> log){
@@ -45,6 +125,11 @@ internal static class UiCheck
         typeof(MouseButtonEventArgs).GetProperty(nameof(click.ClickCount))!.SetValue(click,2);
         surface.RaiseEvent(click);
         Verification.Require(click.Handled&&surface.CropBounds==fitted&&!surface.IsMouseCaptured,"Double-click failed to restore fit and centering");
+        surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Mouse.MouseDownEvent});
+        Verification.Require(surface.IsMouseCaptured,"Pan did not capture mouse");
+        typeof(Window).GetMethod("OnDeactivated",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(viewer,[EventArgs.Empty]);
+        Verification.Require(!surface.IsMouseCaptured,"Interrupted pan kept mouse capture after deactivation");
+        log("PASS window deactivation during a pan releases the mouse for the title bar and buttons");
         viewer.SetTool(Tool.Blur);viewer.UpdateLayout();
         int before=surface.BrushSize;double zoom=surface.Zoom;
         surface.HandleWheel(point,120,ModifierKeys.Control);
@@ -142,6 +227,28 @@ internal static class UiCheck
             }
         }
         log("PASS all four crop grips from outside, no initial jump, opposite corner fixed at 20%, 100% and 160% of fit");
+        foreach(bool horizontal in new[]{true,false})foreach(bool leading in new[]{true,false})foreach(bool locked in new[]{false,true}){
+            surface.Fit();surface.SetCropSize(48,32);surface.Ratio=locked?1.5:0;
+            var start=surface.Crop;var r=surface.CropBounds;double scale=r.Width/start.Width;
+            var edge=horizontal?new Point(leading?r.Left:r.Right,r.Top+r.Height/2):new Point(r.Left+r.Width/2,leading?r.Top:r.Bottom);
+            double delta=(leading?1:-1)*(horizontal?12:8)*scale;
+            Verification.Require(surface.BeginCropDrag(edge),"Edge grip missed");
+            surface.DragCrop(edge+(horizontal?new Vector(delta,9*scale):new Vector(9*scale,delta)));
+            var actual=surface.Crop;
+            var expected=horizontal?new Int32Rect(start.X+(leading?12:0),start.Y+(locked?4:0),36,locked?24:32):
+                new Int32Rect(start.X+(locked?6:0),start.Y+(leading?8:0),locked?36:48,24);
+            Verification.Require(actual==expected,"Wrong edge, free/locked aspect or opposite midpoint");
+        }
+        surface.Ratio=0;
+        Verification.Require(Surface.RatioLabel(new(0,0,1600,900))=="16:9"&&Surface.RatioLabel(new(0,0,891,1600))=="≈ 9:16","Crop ratio hints");
+        foreach(int width in new[]{1568,1632}){
+            Verification.Require(Surface.RatioLabel(new(0,0,width,900))=="≈ 16:9"&&Surface.RatioLabel(new(0,0,900,width))=="≈ 9:16","Crop ratio hint at tolerance boundary");
+        }
+        foreach(int width in new[]{1567,1633,1000,4000}){
+            Verification.Require(Surface.RatioLabel(new(0,0,width,900))==null&&Surface.RatioLabel(new(0,0,900,width))==null,"Crop ratio hint shown outside tolerance");
+        }
+        log("PASS crop ratio hints appear within 2% and disappear outside the band in both orientations");
+        log("PASS four edge midpoints in free and locked aspect, horizontal and portrait ratio hints");
         surface.Fit();surface.ZoomAt(center,0.2);surface.ResetCrop();surface.SetCropSize(8,8);
         var small=surface.Crop;var box=surface.CropBounds;double step=box.Width/small.Width;
         Verification.Require(box.Width<24 && box.Height<24,"Small crop fixture too large");
@@ -156,6 +263,7 @@ internal static class UiCheck
         Verification.Require(surface.Crop==new Int32Rect(square.X,square.Y,15,15),"Nearest grip or locked ratio failed");
         surface.Ratio=0;
         log("PASS overlapping grips chose nearest corner, tiny center moved, 1:1 ratio preserved");
+        surface.ResetCrop();viewer.SetTool(Tool.View);
     }
 }
 

@@ -7,8 +7,17 @@ using static ImageQuick.Ui;
 namespace ImageQuick;
 internal sealed partial class Viewer
 {
+    int cropAngle;
+    bool HasPendingCrop=>CanvasView.Tool==Tool.Crop&&Doc!=null&&
+        (cropAngle!=0||CanvasView.Crop!=Pixels.All(Doc.Current));
+    Func<BitmapSource> CropOperation(){
+        var source=Doc!.Current;
+        var selection=CanvasView.Crop;
+        int angle=cropAngle;
+        return ()=>Pixels.Crop(Pixels.Straighten(source,angle),selection);
+    }
     string ToolName(Tool t)=>t switch {
-        Tool.Erase=>L("AI 擦除","AI erase","AI 消去"),Tool.Blur=>L("局部模糊","Blur","部分ぼかし"),
+        Tool.Erase=>L("AI 修复","AI repair","AI 修復"),Tool.Blur=>L("局部模糊","Blur","部分ぼかし"),
         Tool.Background=>L("背景虚化","Background blur","背景ぼかし"),Tool.Mosaic=>L("马赛克","Mosaic","モザイク"),
         Tool.Crop=>L("裁剪","Crop","切り抜き"),_=>L("浏览","View","表示")};
     internal void SetTool(Tool t){
@@ -17,7 +26,7 @@ internal sealed partial class Viewer
     void SelectTool(Tool t){
         CancelWork();editing=t!=Tool.View;grid=false;CanvasView.Tool=t;CanvasView.Preview=null;
         CanvasView.Subtract=false;CanvasView.ShowMask=t!=Tool.Background;CanvasView.SetMask(editing && t!=Tool.Crop?new Mask(Doc!.Current.PixelWidth,Doc.Current.PixelHeight):null);
-        CanvasView.ResetCrop();CanvasView.Ratio=0;Panel();Status();if(t==Tool.Background)_=Recognize();
+        CanvasView.ResetCrop();CanvasView.Ratio=0;cropAngle=0;Panel();Status();if(t==Tool.Background)_=Recognize();
     }
     void Panel(){
         parameters.Children.Clear();brush=null;cropInput=null;var t=CanvasView.Tool;if(t==Tool.View)return;
@@ -25,17 +34,16 @@ internal sealed partial class Viewer
         void Cmd(string label,Action action){var b=Button(label,"",action);b.SetResourceReference(BackgroundProperty,"Shell");parameters.Children.Add(b);}
         if(t==Tool.Crop){
             var ratios=new[]{"", "原图","1:1","3:2","2:3","4:3","3:4","16:9","9:16"};
-            Choice(parameters,L("宽高比","Aspect ratio","縦横比"),[L("自由","Free","自由"),L("原始比例","Original","元の比率"),..ratios.Skip(2)],0,i=>{
+            var ratioChoice=Choice(parameters,L("宽高比","Aspect ratio","縦横比"),[L("自由","Free","自由"),L("原始比例","Original","元の比率"),..ratios.Skip(2)],0,i=>{
                 double ratio=i switch{0=>0,1=>Doc!.Current.PixelWidth/(double)Doc.Current.PixelHeight,_=>double.Parse(ratios[i].Split(':')[0])/double.Parse(ratios[i].Split(':')[1])};CropRatio(ratio);
             });
             var input=cropInput=new TextBox{Text=CanvasView.Crop.Width+" × "+CanvasView.Crop.Height,Margin=new(2,6,2,4),Padding=new(5)};
             var label=Text(L("自定义宽 × 高","Custom width × height","幅 × 高さ"));label.Margin=new(2,8,0,0);parameters.Children.Add(label);parameters.Children.Add(input);
             int[]? Dimensions(){var a=input.Text.Split(['×','x','X',':',' '],StringSplitOptions.RemoveEmptyEntries);if(a.Length==2&&int.TryParse(a[0],out int w)&&int.TryParse(a[1],out int h)&&w>0&&h>0)return [w,h];Message(L("请输入两个正整数。","Enter two positive integers.","正の整数を2つ入力してください。"));return null;}
-            Cmd(L("设置像素尺寸","Set pixel dimensions","ピクセル数を指定"),()=>{if(Dimensions() is {} a){CanvasView.Ratio=0;CanvasView.SetCropSize(a[0],a[1]);}});
-            Cmd(L("设为自定义比例","Set custom ratio","指定の比率にする"),()=>{if(Dimensions() is {} a)CropRatio(a[0]/(double)a[1]);});
-            int angle=0;Slider(parameters,L("水平校正 (°)","Straighten (°)","傾き補正 (°)"),-30,30,0,n=>{angle=n;StraightPreview(n);});
-            Cmd(L("应用裁剪","Apply crop","切り抜きを適用"),async()=>{if(Doc==null||working||transitioning||saving)return;var s=Doc.Current;var r=CanvasView.Crop;
-                await GeometryTask(()=>Pixels.Crop(Pixels.Straighten(s,angle),r));});
+            Cmd(L("设置像素尺寸","Set pixel dimensions","ピクセル数を指定"),()=>{if(Dimensions() is {} a){ratioChoice.SelectedIndex=0;CanvasView.Ratio=0;CanvasView.SetCropSize(a[0],a[1]);}});
+            Cmd(L("设为自定义比例","Set custom ratio","指定の比率にする"),()=>{if(Dimensions() is {} a){ratioChoice.SelectedIndex=-1;CropRatio(a[0]/(double)a[1]);}});
+            Slider(parameters,L("水平校正 (°)","Straighten (°)","傾き補正 (°)"),-30,30,cropAngle,n=>{cropAngle=n;StraightPreview(n);Status();}).Name="StraightenAngle";
+            Cmd(L("应用裁剪","Apply crop","切り抜きを適用"),async()=>{if(!HasPendingCrop||working||transitioning||saving)return;await GeometryTask(CropOperation());});
             Cmd(L("重置裁剪","Reset crop","リセット"),()=>{CanvasView.ResetCrop();SetTool(Tool.Crop);});
         }else{
             brush=Slider(parameters,L("笔刷直径 (px)","Brush diameter (px)","ブラシ径 (px)"),1,512,CanvasView.BrushSize,n=>{CanvasView.BrushSize=n;CanvasView.InvalidateVisual();});
@@ -68,7 +76,7 @@ internal sealed partial class Viewer
         if(Doc==null)return;var t=CanvasView.Tool;var old=CanvasView.Source;CanvasView.Source=Doc.Current;CanvasView.Preview=null;
         if(old==null||old.PixelWidth!=Doc.Current.PixelWidth||old.PixelHeight!=Doc.Current.PixelHeight)CanvasView.Fit();
         if(t!=Tool.View&&t!=Tool.Crop)CanvasView.SetMask(new(Doc.Current.PixelWidth,Doc.Current.PixelHeight));
-        CanvasView.ResetCrop();CanvasView.InvalidateVisual();Status();if(t==Tool.Crop)Panel();
+        cropAngle=0;CanvasView.Ratio=0;CanvasView.ResetCrop();CanvasView.InvalidateVisual();Status();if(t==Tool.Crop)Panel();
     }
     (long Ticket,CancellationToken Token) StartWork(){CancelWork();working=true;CanvasView.IsHitTestVisible=false;task.Text=L("处理中…","Processing…","処理中…");Status();return (revision,(job=new()).Token);}
     void Finish(long ticket){if(ticket!=revision)return;working=false;CanvasView.IsHitTestVisible=true;task.Text="";Status();}

@@ -10,6 +10,7 @@ internal sealed class Options
     public Backend Backend{get;set;} public int Gpu{get;set;} public int Idle{get;set;}=3;
     public int Brush{get;set;}=48;public bool Auto{get;set;}=true;public int Quality{get;set;}=95;
     public bool Backup{get;set;} public bool AutoSave{get;set;}
+    public bool CheckUpdatesOnStartup{get;set;}
     public string EraseModel{get;set;}="";public string EraseHash{get;set;}="";public string SegModel{get;set;}="";public string SegHash{get;set;}="";
     internal Model GetModel(bool erase)=>erase && EraseModel!=""?new(EraseModel,EraseHash):!erase&&SegModel!=""?new(SegModel,SegHash):Models.Default(erase);
     internal static string FilePath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ImageQuickAI","settings.json");
