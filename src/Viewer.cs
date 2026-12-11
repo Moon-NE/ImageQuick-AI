@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -192,7 +191,11 @@ internal sealed partial class Viewer:Window
     void Message(string s)=>MessageBox.Show(this,s,"ImageQuick AI",MessageBoxButton.OK,MessageBoxImage.Information);
     void Pick(){var d=new OpenFileDialog{Filter="Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff"};if(d.ShowDialog(this)==true)_=Open(d.FileName);}
     void Folder(){var d=new OpenFolderDialog();if(d.ShowDialog(this)==true)_=Open(d.FolderName);}
-    void Reveal(){if(Index>=0)Process.Start(new ProcessStartInfo("explorer.exe"){ArgumentList={"/select,"+Files[Index]},UseShellExecute=false});}
+    void Reveal(){
+        if(Index<0 || Index>=Files.Length)return;
+        try{PreviewShell.RevealFile(Files[Index]);}
+        catch(Exception ex){Message(L("无法打开图片所在文件夹。","Could not open the image folder.","画像のフォルダーを開けませんでした。")+"\n"+ex.Message);}
+    }
     async Task Delete(){
         if(Index<0||saving||transitioning||closing)return;
         transitioning=true;

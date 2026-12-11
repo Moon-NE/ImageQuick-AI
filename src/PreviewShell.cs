@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -35,6 +36,27 @@ internal static class PreviewShell
     struct OpenAsInfo { public string File; public string? Class; public uint Flags; }
     [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
     static extern int SHOpenWithDialog(IntPtr parent, in OpenAsInfo info);
+
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    static extern int SHParseDisplayName(string name, IntPtr bindContext, out IntPtr item, uint attributes, IntPtr resultAttributes);
+    [DllImport("shell32.dll", ExactSpelling=true)]
+    static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
+
+    internal static void RevealFile(string path)
+    {
+        if (File.Exists(path)) {
+            int result = SHParseDisplayName(path, IntPtr.Zero, out var item, 0, IntPtr.Zero);
+            try {
+                // With no child list, the shell opens the parent of this absolute item and selects it.
+                if (result >= 0 && item != IntPtr.Zero && SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, 0) >= 0)
+                    return;
+            } finally { Marshal.FreeCoTaskMem(item); }
+        }
+        // A file can be moved while its preview is still open.
+        var directory = Path.GetDirectoryName(path);
+        if (directory == null || !Directory.Exists(directory)) throw new DirectoryNotFoundException(directory ?? path);
+        using var explorer = Process.Start(new ProcessStartInfo(directory) { UseShellExecute = true, Verb = "open" });
+    }
 
     internal sealed record AssociatedApp(string Name, Action<string> Open);
     internal static IEnumerable<AssociatedApp> RecommendedApps(string path)
