@@ -1,4 +1,4 @@
-param([switch]$Cuda,[switch]$Source,[switch]$Evidence,[string]$ApplicationPath='artifacts/ImageQuickAI')
+param([switch]$Cuda,[switch]$Source,[switch]$Evidence,[string]$ApplicationPath='artifacts/ImageQuickAI',[string[]]$UpdateFrom)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 Add-Type -AssemblyName System.IO.Compression
@@ -37,6 +37,34 @@ $out=$ApplicationPath
 $files=Get-ChildItem -Recurse -File $out | Where-Object { $_.FullName -notmatch '\\(providers|licenses)\\cuda\\' -and $_.Name -notlike 'onnxruntime_profile__*.json' }
 foreach($required in @('models/inpainting/lama.onnx','models/segmentation/u2netp.onnx','providers/cpu/onnxruntime.dll','providers/directml/DirectML.dll','libwebp.dll','libsharpyuv.dll','ImageQuickAI.exe','coreclr.dll')){
     if(!(Test-Path "$out/$required")){throw "Missing $required"}
+}
+if($UpdateFrom){
+    # Each baseline is the ImageQuickAI directory extracted from a released portable ZIP.
+    function AppVersion($directory){ ((Get-Item -LiteralPath (Join-Path $directory 'ImageQuickAI.exe')).VersionInfo.ProductVersion -split '\+')[0] }
+    $target=(Resolve-Path -LiteralPath $out).Path
+    $roots=@($UpdateFrom | ForEach-Object { (Resolve-Path -LiteralPath $_).Path })
+    $changed=foreach($file in $files){
+        $name=$file.FullName.Substring($target.Length+1)
+        $digest=(Get-FileHash -LiteralPath $file.FullName).Hash
+        foreach($root in $roots){
+            $old=Join-Path $root $name
+            if(!(Test-Path -LiteralPath $old -PathType Leaf) -or (Get-FileHash -LiteralPath $old).Hash -ne $digest){
+                $file
+                break
+            }
+        }
+    }
+    foreach($root in $roots){
+        foreach($old in Get-ChildItem -LiteralPath $root -Recurse -File){
+            $name=$old.FullName.Substring($root.Length+1)
+            if(!(Test-Path -LiteralPath (Join-Path $target $name))){throw "Overlay cannot remove obsolete file: $name"}
+        }
+    }
+    $from=($roots | ForEach-Object { 'v'+(AppVersion $_) }) -join '-'
+    $path="artifacts/ImageQuickAI-update-${from}-to-v$(AppVersion $target)-win-x64.zip"
+    Archive $path $target $changed ''
+    Get-Item -LiteralPath $path
+    return
 }
 Archive 'artifacts/ImageQuickAI-win-x64.zip' $out $files 'ImageQuickAI/'
 if($Cuda){

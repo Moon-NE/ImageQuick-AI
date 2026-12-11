@@ -23,6 +23,7 @@ internal sealed class Surface:FrameworkElement
     internal bool ShowMask=true,Subtract;internal int BrushSize=48;internal double MaskOpacity=.42,Ratio;
     internal Int32Rect Crop;internal event Action<bool>? Stroke;internal event Action? ViewChanged;
     internal event Action<int>? BrushSizeRequested;
+    internal event Action<Point>? PreviewMenuRequested;
     int brushWheelRemainder;
     enum CropPart { TopLeft,TopRight,BottomLeft,BottomRight,Left,Right,Top,Bottom,Move,Create,None }
     const double GripReach=24;
@@ -31,6 +32,7 @@ internal sealed class Surface:FrameworkElement
     static readonly (int Wide,int Short)[] CommonRatios=[(1,1),(5,4),(4,3),(3,2),(16,10),(16,9),(2,1),(21,9),(3,1)];
     double scale=1,ox,oy;bool fit=true,down,pan;Point last,anchor,pointer;Int32Rect start;
     MouseButton dragButton;
+    bool waitingForContextClick;
     CropPart handle=CropPart.None,hot=CropPart.None;
     WriteableBitmap? overlay;
     static readonly Pen White=new(Brushes.White,1.25),Black=new(Brushes.Black,2.5);
@@ -39,11 +41,11 @@ internal sealed class Surface:FrameworkElement
         ClipToBounds=true;Focusable=true;SizeChanged+=(_,_)=>{if(fit)Fit();else InvalidateVisual();};
         MouseWheel+=(_,e)=>{HandleWheel(e.GetPosition(this),e.Delta,Keyboard.Modifiers);e.Handled=true;};
         MouseDown+=OnDown;MouseMove+=OnMove;MouseUp+=OnUp;
-        MouseLeave+=(_,_)=>{hot=CropPart.None;InvalidateVisual();};
+        MouseLeave+=(_,_)=>{if(waitingForContextClick)EndGesture();hot=CropPart.None;InvalidateVisual();};
         LostMouseCapture+=(_,_)=>{down=false;pan=false;hot=CropPart.None;InvalidateVisual();};
     }
     internal void EndGesture(){
-        down=false;pan=false;hot=handle=CropPart.None;
+        down=false;pan=false;waitingForContextClick=false;hot=handle=CropPart.None;
         if(IsMouseCaptured)ReleaseMouseCapture();
         InvalidateVisual();
     }
@@ -128,11 +130,12 @@ internal sealed class Surface:FrameworkElement
             Fit();e.Handled=true;return;
         }
         pan=Tool==Tool.View||e.ChangedButton!=MouseButton.Left;
+        waitingForContextClick=Tool==Tool.View && e.ChangedButton==MouseButton.Right;
         if(!pan){
             if(Tool==Tool.Crop){if(!BeginCropDrag(pointer))return;}
             else if(!Display(Pixels.All(Source)).Contains(pointer))return;
         }
-        dragButton=e.ChangedButton;down=CaptureMouse();if(!down)return;e.Handled=true;
+        dragButton=e.ChangedButton;down=waitingForContextClick||CaptureMouse();if(!down)return;e.Handled=true;
         if(!pan&&Tool!=Tool.Crop)Paint(ToPixel(pointer),ToPixel(pointer));
         InvalidateVisual();
     }
@@ -143,15 +146,25 @@ internal sealed class Surface:FrameworkElement
             else if(Tool!=Tool.View)InvalidateVisual();
             return;
         }
+        if(waitingForContextClick){
+            if(Math.Abs(pointer.X-last.X)<SystemParameters.MinimumHorizontalDragDistance &&
+               Math.Abs(pointer.Y-last.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            waitingForContextClick=false;
+            if(!CaptureMouse()){EndGesture();return;}
+        }
         if(pan){fit=false;ox+=pointer.X-last.X;oy+=pointer.Y-last.Y;}
         else if(Tool==Tool.Crop)DragCrop(pointer);
         else Paint(ToPixel(last),ToPixel(pointer));
         last=pointer;InvalidateVisual();
     }
     void OnUp(object sender,MouseButtonEventArgs e){if(!down||e.ChangedButton!=dragButton)return;
+        bool openMenu=dragButton==MouseButton.Right && waitingForContextClick;
+        if(dragButton==MouseButton.Right)e.Handled=true;
+        var release=e.GetPosition(this);
         bool paint=!pan && Tool!=Tool.Crop;
         if(!pan&&Tool==Tool.Crop)DragCrop(e.GetPosition(this));
         EndGesture();
+        if(openMenu)PreviewMenuRequested?.Invoke(release);
         if(Tool==Tool.Crop)hot=HitCrop(e.GetPosition(this));else if(paint)Stroke?.Invoke(true);
         InvalidateVisual();}
     void Paint(Point a,Point b){

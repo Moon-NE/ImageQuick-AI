@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <ApplicationManifest>app.manifest</ApplicationManifest><Version>1.1.0</Version><DebugType>embedded</DebugType>
+    <ApplicationManifest>app.manifest</ApplicationManifest><Version>1.2.0</Version><DebugType>embedded</DebugType>
     <ApplicationIcon>ImageQuickAI.ico</ApplicationIcon>
     <Copyright>Copyright © 2026 Moon_NE</Copyright>
     <SatelliteResourceLanguages>zh-Hans;en;ja</SatelliteResourceLanguages>

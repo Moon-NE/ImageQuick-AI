@@ -31,6 +31,7 @@ internal sealed partial class Viewer:Window
         opt=options;Title="ImageQuick AI";Width=1240;Height=820;MinWidth=760;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterScreen;
         Icon=BitmapFrame.Create(new Uri("pack://application:,,,/ImageQuickAI;component/ImageQuickAI.ico"));
         Theme(this,opt);Content=root;AllowDrop=true;Build();
+        InstallPreviewMenu();
         SourceInitialized+=(_,_)=>InitializeFrame();
         Deactivated+=(_,_)=>CanvasView.EndGesture();
         Loaded+=(_,_)=>{if(opt.CheckUpdatesOnStartup)_=CheckForUpdates();};
@@ -156,29 +157,30 @@ internal sealed partial class Viewer:Window
         var answer=MessageBox.Show(this,L("保存当前图片的修改？","Save changes to this image?","この画像の変更を保存しますか？"),"ImageQuick AI",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
         return answer==MessageBoxResult.No||answer==MessageBoxResult.Yes&&await Save(false);
     }
-    internal async Task<bool> Save(bool asNew){
+    internal async Task<bool> Save(bool asNew,Func<BitmapSource>? resize=null,string? suggestedName=null){
         if(Doc==null||Index<0||saving||working)return false;if(!asNew&&!Doc.Dirty&&!HasPendingCrop)return true;
         var pendingCrop=HasPendingCrop?CropOperation():null;
         CanvasView.EndGesture();saving=true;Status();try{
             var doc=Doc;string src=Files[Index],path=src;int quality=opt.Quality;
-            if(asNew){var d=new SaveFileDialog{FileName=Path.GetFileName(src),InitialDirectory=folder,Filter="PNG|*.png|JPEG|*.jpg;*.jpeg|WebP|*.webp|BMP|*.bmp|TIFF|*.tif;*.tiff",FilterIndex=Array.IndexOf(new[]{"png","jpg","webp","bmp","tif"},Codec.Format(src))+1};
+            if(asNew){var d=new SaveFileDialog{FileName=suggestedName??Path.GetFileName(src),InitialDirectory=folder,Filter="PNG|*.png|JPEG|*.jpg;*.jpeg|WebP|*.webp|BMP|*.bmp|TIFF|*.tif;*.tiff",FilterIndex=Array.IndexOf(new[]{"png","jpg","webp","bmp","tif"},Codec.Format(src))+1};
                 if(d.ShowDialog(this)!=true)return false;path=d.FileName;}
             bool same=string.Equals(path,src,StringComparison.OrdinalIgnoreCase);string fmt=Codec.Format(path);
             if(same&&(doc.Original.ConvertedColor||fmt!=doc.Original.Format)){Message(L("此文件使用特殊色彩空间、浮点像素或与扩展名不同的格式。请另存为新文件。","This file uses a converted color model, floating point pixels or a mismatched extension. Save to a new file.","特殊な色空間・浮動小数点画像または拡張子の不一致です。別名で保存してください。"));return false;}
             string? expected=same?diskHash:File.Exists(path)?await Task.Run(()=>Codec.Digest(path)):null;
-            bool changed=doc.Dirty||pendingCrop!=null;
+            var transform=resize??pendingCrop;
+            bool changed=doc.Dirty||transform!=null;
             if(doc.Original.Frames>1 && !same && changed && MessageBox.Show(this,L("将当前帧另存为单帧图片？","Save the current frame as a single image?","現在のフレームを単一画像として保存しますか？"),Title,MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return false;
             if(asNew && (fmt!=doc.Original.Format || fmt is "webp" or "jpg" || (doc.Original.SourceBits>32 && fmt=="bmp"))){
                 if(!SaveOptions(fmt,ref quality))return false;
             }
             if(!changed&&same)return true;
-            var output=pendingCrop!=null?await Task.Run(pendingCrop):doc.Current;
+            var output=transform!=null?await Task.Run(transform):doc.Current;
             string hash=!changed && !same && fmt==doc.Original.Format?
                 await Task.Run(()=>Codec.Duplicate(src,path,diskHash,expected,opt.Backup)):
                 await Task.Run(()=>Codec.Save(doc.Original,output,path,expected,opt.Backup,quality));
             if(same){
                 fileLength=new FileInfo(path).Length;diskHash=hash;
-                if(pendingCrop!=null){doc.Replace(output);RefreshEdit();}
+                if(transform!=null){doc.Replace(output);RefreshEdit();}
                 doc.MarkSaved();Gallery.Pictures.Clear();Gallery.Thumbnails.Clear();strip.Items.Refresh();SelectIndex();
             }
             else{var f=Path.GetDirectoryName(path)!;var files=await Task.Run(()=>Gallery.Scan(f,opt.Sort));var pic=await Gallery.Load(path,CancellationToken.None);folder=f;Files=files;selecting=true;strip.ItemsSource=files;selecting=false;ShowPicture(Array.FindIndex(files,x=>string.Equals(path,x,StringComparison.OrdinalIgnoreCase)),pic);}
@@ -212,8 +214,18 @@ internal sealed partial class Viewer:Window
     void History(bool forward){if(Doc==null||saving||transitioning)return;CancelWork();if(forward)Doc.Redo();else Doc.Undo();RefreshEdit();}
     async void Keys(object s,KeyEventArgs e){
         bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control),shift=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        if(ctrl&&e.Key==Key.S){e.Handled=true;await Save(shift);return;}
+        if(ctrl&&e.Key==Key.S){e.Handled=true;if(!e.IsRepeat)await Save(shift||CanUsePreview&&Doc?.Dirty==false);return;}
         if(Keyboard.FocusedElement is TextBox||Keyboard.FocusedElement is ComboBox)return;
+        if(CanUsePreview && (Keyboard.Modifiers is ModifierKeys.Control or (ModifierKeys.Control|ModifierKeys.Shift))){
+            if(e.Key==Key.C||(!shift&&e.Key is Key.L or Key.B)){
+                e.Handled=true;
+                if(!e.IsRepeat){
+                    if(e.Key==Key.C)await CopyPreview(shift);
+                    else await SetPreviewBackground(e.Key==Key.L);
+                }
+                return;
+            }
+        }
         if(ctrl){switch(e.Key){case Key.O:Pick();break;case Key.Z:History(shift);break;case Key.Y:History(true);break;default:return;}}
         else switch(e.Key){case Key.Left:await Navigate(Index-1);break;case Key.Right:await Navigate(Index+1);break;case Key.E:SetTool(Tool.Erase);break;case Key.B:SetTool(Tool.Blur);break;case Key.G:SetTool(Tool.Background);break;case Key.M:SetTool(Tool.Mosaic);break;case Key.C:SetTool(Tool.Crop);break;case Key.R:Geometry(1);break;case Key.Delete:e.Handled=true;if(!e.IsRepeat)await Delete();return;case Key.F11:Screen();break;
             case Key.Escape:if(working)CancelWork();else if(grid)ToggleGrid();else if(editing)SetTool(Tool.View);else if(full)Screen();break;

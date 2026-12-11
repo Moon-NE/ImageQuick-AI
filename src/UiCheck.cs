@@ -10,7 +10,7 @@ using System.Windows.Threading;
 namespace ImageQuick;
 internal static class UiCheck
 {
-    internal static int Run(string folder){
+    internal static int Run(string folder,bool previewClipboardOnly=false){
         if(Directory.Exists(folder))folder=Path.Combine(folder,Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);var app=new Application();var opt=new Options{Backend=Backend.CPU,Preload=1};
         var viewer=new Viewer(opt);int result=1;var watch=Stopwatch.StartNew();var resultPath=Path.Combine(folder,"ui-check.txt");
@@ -20,8 +20,10 @@ internal static class UiCheck
                 for(int i=1;i<=3;i++)Verification.Png(Path.Combine(dir,i+".png"),Verification.Pattern(1532,1532));
                 var sw=Stopwatch.StartNew();await viewer.Open(dir);Log("first image "+sw.ElapsedMilliseconds+" ms");await Task.Delay(450);viewer.UpdateLayout();var first=(System.Windows.Controls.ListBoxItem)viewer.Filmstrip.ItemContainerGenerator.ContainerFromIndex(0);var second=(System.Windows.Controls.ListBoxItem)viewer.Filmstrip.ItemContainerGenerator.ContainerFromIndex(1);
                 var a=first.TranslatePoint(new Point(),viewer.Filmstrip);var b=second.TranslatePoint(new Point(),viewer.Filmstrip);Verification.Require(b.X>a.X&&Math.Abs(b.Y-a.Y)<2,"Filmstrip layout");
+                if(previewClipboardOnly){await CheckPreviewMenu(viewer,folder,true,Log);result=0;return;}
                 viewer.ShowGrid();await Dispatcher.Yield(DispatcherPriority.ContextIdle);viewer.ShowGrid();Log("PASS horizontal filmstrip and folder grid");
                 await CheckMenuBar(viewer,Log);CheckReleaseVersions(Log);
+                await CheckPreviewMenu(viewer,folder,false,Log);
                 await CheckFooter(viewer,Log);CheckPointerGestures(viewer,Log);sw.Restart();await viewer.Navigate(1);Log("preloaded navigation "+sw.ElapsedMilliseconds+" ms");Verification.Require(viewer.Index==1,"Navigate failed");
                 viewer.SetTool(Tool.Blur);viewer.CanvasView.Mask!.Line(new(140,130),new(300,260),35,false);await viewer.ApplyTool();Verification.Require(viewer.Doc!.Dirty,"Edit failed");
                 Verification.Require(await viewer.Save(false),"Save failed");Verification.Require(!viewer.Doc.Dirty,"Dirty after save");viewer.SetTool(Tool.Erase);viewer.CanvasView.Mask!.Line(new(60,60),new(74,82),9,false);var pending=viewer.ApplyTool();await Task.Delay(75);await viewer.Navigate(2);await pending;
@@ -39,6 +41,68 @@ internal static class UiCheck
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetKeyboardState(byte[] state);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetKeyboardState(byte[] state);
+
+    static async Task CheckPreviewMenu(Viewer viewer,string folder,bool checkClipboard,Action<string> log){
+        var surface=viewer.CanvasView;
+        var screen=surface.PointToScreen(new Point(surface.ActualWidth/2,surface.ActualHeight/2));
+        var hit=viewer.InputHitTest(viewer.PointFromScreen(screen));
+        Verification.Require(hit==surface,"Preview surface hit test");
+        var rightDown=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Right){RoutedEvent=Mouse.MouseDownEvent};
+        var rightUp=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Right){RoutedEvent=Mouse.MouseUpEvent};
+        var menu=surface.ContextMenu!;
+        surface.RaiseEvent(rightDown);
+        Verification.Require(rightDown.Handled,"Right button down ignored");
+        surface.RaiseEvent(rightUp);
+        Verification.Require(rightUp.Handled,"Right button up ignored");
+        Verification.Require(menu.IsOpen,"Right-click did not open preview menu");
+        var items=menu.Items.OfType<MenuItem>().ToArray();
+        Verification.Require(items.Length==8 && items.Take(3).All(i=>Equals(i.Tag,"QuickAction")) && items[^1].Items.Count==2,"Preview menu layout or command count");
+        menu.UpdateLayout();
+        var snapshot=new RenderTargetBitmap((int)Math.Ceiling(menu.ActualWidth),(int)Math.Ceiling(menu.ActualHeight),96,96,PixelFormats.Pbgra32);
+        snapshot.Render(menu);
+        Verification.Png(Path.Combine(folder,"preview-menu.png"),snapshot);
+        items[4].IsSubmenuOpen=true;
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        Verification.Require(items[4].Items.Count>=1,"Missing Windows app picker");
+        items[4].IsSubmenuOpen=false;
+        menu.IsOpen=false;
+        foreach(bool high in new[]{false,true}){
+            var src=Verification.Pattern(53,37,high);
+            var scaled=Viewer.ResizePixels(src,29,17);
+            Verification.Require(scaled.PixelWidth==29 && scaled.PixelHeight==17 && scaled.Format==src.Format,"Resize dimensions or bit depth");
+        }
+        log("PASS right-click menu, quick actions, Windows open-with submenu, lock screen/background choices and resizing 8/16-bit images");
+        if(!checkClipboard)return;
+        surface.Focus();
+        void Shortcut(bool shift){
+            var original=new byte[256];
+            Verification.Require(GetKeyboardState(original),"Read keyboard state");
+            var pressed=(byte[])original.Clone();
+            pressed[0x11]=pressed[0xA2]=0x80;
+            pressed[0x10]=pressed[0xA0]=shift?(byte)0x80:(byte)0;
+            try{
+                Verification.Require(SetKeyboardState(pressed),"Set keyboard modifiers");
+                var key=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(surface)!,Environment.TickCount,Key.C){RoutedEvent=Keyboard.PreviewKeyDownEvent};
+                surface.RaiseEvent(key);
+                Verification.Require(key.Handled,"Copy shortcut ignored");
+            }finally{SetKeyboardState(original);}
+        }
+        Shortcut(true);
+        Verification.Require(Clipboard.GetText()==viewer.Files[viewer.Index],"Ctrl+Shift+C path");
+        Shortcut(false);
+        var elapsed=Stopwatch.StartNew();
+        while(!Clipboard.ContainsData("PNG") && elapsed.Elapsed<TimeSpan.FromSeconds(12))await Task.Delay(25);
+        using var png=Clipboard.GetData("PNG") as MemoryStream;
+        Verification.Require(png!=null && Clipboard.GetImage() is {} bitmap && bitmap.PixelWidth==viewer.Doc!.Current.PixelWidth,"Missing standard clipboard image or PNG");
+        var decoded=BitmapDecoder.Create(png!,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
+        Verification.Require(Codec.EqualPixels(viewer.Doc!.Current,decoded),"Ctrl+C changed pixels or transparency");
+        log("PASS Ctrl+Shift+C clipboard text and Ctrl+C persistent clipboard PNG and bitmap, full-resolution pixels including alpha");
+    }
 
     static async Task CheckMenuBar(Viewer viewer,Action<string> log){
         var handle=new WindowInteropHelper(viewer).Handle;

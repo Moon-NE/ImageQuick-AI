@@ -10,7 +10,8 @@ $sdk="$pwd/.build/sdk/dotnet.exe"
 if(!(Test-Path $sdk)){throw 'Run build.ps1 -Fetch first.'}
 $out=$Destination
 if($Pack -and $Destination -ne 'artifacts/ImageQuickAI'){throw 'Pack uses the standard release destination'}
-if(!(Test-Path 'src/obj/project.assets.json') -or $Fetch){
+if(!(Test-Path 'src/obj/project.assets.json') -or $Fetch -or
+   (Get-Item 'src/ImageQuickAI.csproj').LastWriteTimeUtc -gt (Get-Item 'src/obj/project.assets.json').LastWriteTimeUtc){
     & $sdk restore src/ImageQuickAI.csproj --packages .build/nuget -p:SelfContained=true
     if($LASTEXITCODE){throw 'Restore failed'}
 }
@@ -28,6 +29,10 @@ foreach($entry in $deps.libraries.PSObject.Properties){
     $packageDir=Join-Path '.build/nuget' $packagePath
     if(!(Test-Path -LiteralPath $packageDir)){throw "Missing restored notices for $packagePath"}
     $notices=Get-ChildItem -LiteralPath $packageDir -File | Where-Object Name -match '^(license|third[-]?party[-]?notices|privacy)(\..*)?$'
+    if($packagePath -eq 'microsoft.windows.sdk.net.ref/10.0.19041.57'){
+        # This targeting pack declares its license by URL in the NuGet manifest.
+        $notices=Get-Item 'notices/windows-sdk/License.rtf'
+    }
     if(!$notices){throw "No license or notices found in $packagePath"}
     $target=New-Item -Path "$out/licenses/$packagePath" -ItemType Directory -Force
     $notices | Copy-Item -Destination $target.FullName -Force

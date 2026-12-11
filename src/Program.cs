@@ -19,6 +19,7 @@ internal static class Program
         if(args.Length>=1&&args[0]=="--check")return Verification.Run(args.Skip(1).ToArray());
         if(args.Length>=3&&args[0]=="--benchmark")return Benchmark.Run(args[1],args[2],args.ElementAtOrDefault(3));
         if(args.Length>=2&&args[0]=="--ui-check")return UiCheck.Run(args[1]);
+        if(args.Length==2&&args[0]=="--preview-clipboard-check")return UiCheck.Run(args[1],true);
         var app=new Application();var window=new Viewer(Options.Load());
         if(args.Length>0)window.Loaded+=async(_,_)=>await window.Open(args[0]);
         return app.Run(window);

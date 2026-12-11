@@ -8,6 +8,10 @@ Extract the portable ZIP, then open `ImageQuickAI.exe`. To switch the interface 
 
 Drag a folder or one of its images into the window. Press the arrow keys to browse the folder, or open the thumbnail grid. The viewer supports PNG, JPEG, static WebP, BMP, and TIFF. Scroll to zoom around the pointer. In the viewer, double-click anywhere on the image with the left mouse button to fit it to the window and center it again. Use **100%** to inspect individual pixels. Use the bottom-right toggle to hide or show image details and thumbnails. Press **Delete** once to send the current image to the Recycle Bin and discard its unsaved edits.
 
+Right-click the preview to copy, edit, recycle, save as, or open the file in another app. **Ctrl+C** copies the full-resolution image for pasting into a chat or document. **Ctrl+Shift+C** copies its full file path. Press **Ctrl+S** in an unchanged preview to save a copy. After editing, **Ctrl+S** saves the current file.
+
+Choose **Resize image** to enter pixel dimensions and save a resized copy. The aspect ratio is linked by default. **Set as** applies the current image to the lock screen (**Ctrl+L**) or desktop background (**Ctrl+B**).
+
 ## Repair or obscure a detail
 
 Select **AI repair** or **Crop** beside **Edit** to open either tool directly. Drag the ImageQuick AI name or an empty part of the top bar to move the window. Double-click the same area to maximize or restore it.
