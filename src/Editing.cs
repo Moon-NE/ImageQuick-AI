@@ -25,7 +25,10 @@ internal sealed partial class Viewer
     }
     void SelectTool(Tool t){
         CancelWork();editing=t!=Tool.View;grid=false;CanvasView.Tool=t;CanvasView.Preview=null;
-        CanvasView.Subtract=false;CanvasView.ShowMask=t!=Tool.Background;CanvasView.SetMask(editing && t!=Tool.Crop?new Mask(Doc!.Current.PixelWidth,Doc.Current.PixelHeight):null);
+        CanvasView.Subtract=false;
+        CanvasView.SetMask(null);
+        CanvasView.ShowMask=t!=Tool.Background;
+        if(editing && t!=Tool.Crop)CanvasView.SetMask(new Mask(Doc!.Current.PixelWidth,Doc.Current.PixelHeight));
         CanvasView.ResetCrop();CanvasView.Ratio=0;cropAngle=0;Panel();Status();if(t==Tool.Background)_=Recognize();
     }
     void Panel(){
@@ -52,9 +55,9 @@ internal sealed partial class Viewer
             if(t==Tool.Erase)Slider(parameters,L("遮罩扩展 (px)","Mask expansion (px)","マスク拡張 (px)"),0,24,expand,n=>expand=n);
             Slider(parameters,L("羽化 (px)","Feather (px)","ぼかし境界 (px)"),0,32,feather,n=>{feather=n;QueuePreview();});
             Check(parameters,t==Tool.Background?L("从主体移除","Subtract foreground","前景から除く"):L("擦除遮罩","Subtract mask","マスクを消す"),CanvasView.Subtract,b=>CanvasView.Subtract=b);
-            Check(parameters,L("显示遮罩","Show mask","マスクを表示"),CanvasView.ShowMask,b=>{CanvasView.ShowMask=b;CanvasView.InvalidateVisual();});
+            Check(parameters,L("显示遮罩","Show mask","マスクを表示"),CanvasView.ShowMask,b=>CanvasView.ShowMask=b);
             Slider(parameters,L("遮罩透明度 (%)","Mask opacity (%)","マスク不透明度 (%)"),5,95,(int)(CanvasView.MaskOpacity*100),n=>{CanvasView.MaskOpacity=n/100d;CanvasView.InvalidateVisual();});
-            if(t!=Tool.Background)Check(parameters,L("松开鼠标时应用","Apply on release","マウスを離して適用"),opt.Auto,b=>{opt.Auto=b;opt.Store();});
+            if(t!=Tool.Background)Check(parameters,L("松开鼠标时应用","Apply on release","マウスを離して適用"),opt.Auto,b=>{opt.Auto=b;StoreSettings();});
             else{
                 Cmd(L("重新识别主体","Detect subject again","被写体を再検出"),async()=>await Recognize());
                 Cmd(L("反转前景与背景","Invert mask","マスクを反転"),()=>{if(working||CanvasView.Mask is not {} m)return;for(int i=0;i<m.Data.Length;i++)m.Data[i]=(byte)(255-m.Data[i]);CanvasView.RefreshMask();QueuePreview();});
@@ -63,27 +66,40 @@ internal sealed partial class Viewer
             Cmd(L("清除遮罩","Clear mask","マスクをクリア"),()=>{if(working||CanvasView.Mask is not {} m)return;preview.Cancel();Array.Clear(m.Data);CanvasView.Preview=null;CanvasView.RefreshMask();if(t==Tool.Background)QueuePreview();});
             Cmd(L("取消处理","Cancel processing","処理を中止"),CancelWork);
         }
-        Cmd(L("恢复打开时的原图","Restore original","元の画像に戻す"),()=>{if(Doc!=null&&!saving&&!working){Doc.Restore();RefreshEdit();}});
+        Cmd(L("恢复打开时的原图","Restore original","元の画像に戻す"),()=>{if(Doc!=null&&!saving&&!working&&!transitioning){CancelWork();Doc.Restore();RefreshEdit();}});
         Cmd(L("返回浏览","Back to viewer","表示に戻る"),()=>SetTool(Tool.View));
     }
     void CropRatio(double ratio){CanvasView.Ratio=ratio;if(ratio<=0||Doc==null)return;int w=Doc.Current.PixelWidth,h=Doc.Current.PixelHeight;if(w/(double)h>ratio)w=(int)Math.Round(h*ratio);else h=(int)Math.Round(w/ratio);CanvasView.SetCropSize(w,h);}
-    async void StraightPreview(int angle){
-        preview.Cancel();var token=(preview=new()).Token;if(Doc==null)return;var src=Doc.Current;try{await Task.Delay(80,token);var value=await Task.Run(()=>Pixels.Straighten(src,angle),token);if(!token.IsCancellationRequested){CanvasView.Preview=value;CanvasView.InvalidateVisual();}}catch(OperationCanceledException){}
+    CancellationToken RestartPreview()
+    {
+        preview.Cancel();
+        preview.Dispose();
+        return (preview = new()).Token;
     }
-    void Stroke(bool released){if(working||saving)return;if(released&&CanvasView.Tool!=Tool.Background&&opt.Auto)_=ApplyTool();else QueuePreview();}
-    void CancelWork(){revision++;job.Cancel();preview.Cancel();working=false;CanvasView.IsHitTestVisible=true;CanvasView.Preview=null;CanvasView.InvalidateVisual();task.Text="";}
+
+    async void StraightPreview(int angle){
+        var token=RestartPreview();if(Doc==null)return;var src=Doc.Current;try{await Task.Delay(80,token);var value=await Task.Run(()=>Pixels.Straighten(src,angle,token),token);if(!token.IsCancellationRequested){CanvasView.Preview=value;CanvasView.InvalidateVisual();}}catch(OperationCanceledException){}catch(Exception ex){if(!token.IsCancellationRequested)Message(ex.Message);}
+    }
+    void Stroke(bool released){if(working||saving||transitioning)return;if(released&&CanvasView.Tool!=Tool.Background&&opt.Auto)_=ApplyTool();else QueuePreview();}
+    void CancelWork(){
+        bool wasWorking=working;
+        revision++;job.Cancel();preview.Cancel();working=false;
+        CanvasView.IsHitTestVisible=true;CanvasView.Preview=null;CanvasView.InvalidateVisual();task.Text="";
+        if(wasWorking)Status();
+    }
     void RefreshEdit(){
         if(Doc==null)return;var t=CanvasView.Tool;var old=CanvasView.Source;CanvasView.Source=Doc.Current;CanvasView.Preview=null;
         if(old==null||old.PixelWidth!=Doc.Current.PixelWidth||old.PixelHeight!=Doc.Current.PixelHeight)CanvasView.Fit();
         if(t!=Tool.View&&t!=Tool.Crop)CanvasView.SetMask(new(Doc.Current.PixelWidth,Doc.Current.PixelHeight));
         cropAngle=0;CanvasView.Ratio=0;CanvasView.ResetCrop();CanvasView.InvalidateVisual();Status();if(t==Tool.Crop)Panel();
     }
-    (long Ticket,CancellationToken Token) StartWork(){CancelWork();working=true;CanvasView.IsHitTestVisible=false;task.Text=L("处理中…","Processing…","処理中…");Status();return (revision,(job=new()).Token);}
+    (long Ticket,CancellationToken Token) StartWork(){CancelWork();job.Dispose();working=true;CanvasView.IsHitTestVisible=false;task.Text=L("处理中…","Processing…","処理中…");Status();return (revision,(job=new()).Token);}
     void Finish(long ticket){if(ticket!=revision)return;working=false;CanvasView.IsHitTestVisible=true;task.Text="";Status();}
     async Task Recognize(){
-        if(Doc==null||saving)return;var (ticket,ct)=StartWork();var src=Doc.Current;
-        try{var m=await Task.Run(()=>AiEdits.Segment(src,ai,opt,ct),ct);if(ticket!=revision)return;CanvasView.SetMask(m);CanvasView.RefreshMask();Finish(ticket);QueuePreview();}
-        catch(OperationCanceledException){}catch(Exception ex){if(ticket==revision)Message(ex.Message);}finally{Finish(ticket);}
+        if(Doc==null||saving||transitioning||working)return;var (ticket,ct)=StartWork();var src=Doc.Current;
+        try{var m=await Task.Run(()=>AiEdits.Segment(src,ai,opt,ct),ct);if(ticket!=revision)return;CanvasView.SetMask(m);CanvasView.RefreshMask();}
+        catch(OperationCanceledException){return;}catch(Exception ex){if(ticket==revision)Message(ex.Message);return;}finally{Finish(ticket);}
+        if(ticket==revision)QueuePreview();
     }
     internal async Task ApplyTool(){
         if(Doc==null||CanvasView.Mask is not {} mask||working||saving||transitioning)return;
@@ -96,8 +112,9 @@ internal sealed partial class Viewer
         }catch(OperationCanceledException){}catch(Exception ex){if(ticket==revision)Message(ex.Message);}finally{Finish(ticket);}
     }
     async void QueuePreview(){
-        preview.Cancel();var ct=(preview=new()).Token;var t=CanvasView.Tool;
+        var t=CanvasView.Tool;
         if(t is not (Tool.Background or Tool.Mosaic or Tool.Blur)||working||Doc==null||CanvasView.Mask is not {} m)return;
+        var ct=RestartPreview();
         var src=Doc.Current;int strength=intensity,px=block,f=feather;
         try{
             await Task.Delay(85,ct);int w=m.W,h=m.H;double k=Math.Min(1,900d/Math.Max(w,h));
@@ -107,7 +124,7 @@ internal sealed partial class Viewer
                 BitmapSource small=k>=1?src:Pixels.Frozen(new TransformedBitmap(src,new ScaleTransform(pw/(double)w,ph/(double)h)));
                 var patch=Effects.Blur(small,mask,strength,Math.Max(2,(int)(px*k)),(int)(f*k),t==Tool.Mosaic,t==Tool.Background,ct);
                 return patch==null?small:Pixels.Write(small,patch.Area,patch.Data);
-            },ct);if(!ct.IsCancellationRequested&&!compare){CanvasView.Preview=image;CanvasView.InvalidateVisual();}
+            },ct);if(!ct.IsCancellationRequested){CanvasView.Preview=image;CanvasView.InvalidateVisual();}
         }catch(OperationCanceledException){}catch(Exception ex){if(!ct.IsCancellationRequested)task.Text=ex.Message;}
     }
     async void Geometry(int turns,bool x=false,bool y=false){if(Doc==null||saving||working||transitioning)return;var src=Doc.Current;await GeometryTask(()=>Pixels.Turn(src,turns,x,y));}

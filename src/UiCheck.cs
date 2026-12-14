@@ -34,6 +34,7 @@ internal static class UiCheck
                 await CheckSaveButton(viewer,folder,Log);
                 CheckCropHandles(viewer,Log);
                 await CheckCropSave(viewer,folder,Log);
+                await CheckNavigation(viewer,opt,folder,Log);
                 await CheckDelete(viewer,folder,Log);result=0;
             }catch(Exception ex){File.AppendAllText(resultPath,ex.ToString());}finally{app.Shutdown();}};
         app.Run(viewer);return result;
@@ -219,7 +220,7 @@ internal static class UiCheck
         var button=(Button)LogicalTreeHelper.FindLogicalNode(viewer,"SaveButton");
         foreach(string ext in new[]{"png","jpg","webp"}){
             string path=Path.ChangeExtension(png,ext);
-            if(ext!="png")Codec.Save(original,original.Image,path,null,false,90);
+            if(ext!="png")ImageStore.Save(original,original.Image,path,null,false,90);
             string before=Codec.Digest(path);
             await viewer.Open(path);
             viewer.SetTool(Tool.Blur);
@@ -241,13 +242,44 @@ internal static class UiCheck
         double height=viewer.CanvasView.ActualHeight;
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));viewer.UpdateLayout();
         Verification.Require(!viewer.Filmstrip.IsVisible&&!details.IsVisible&&toggle.IsVisible&&viewer.CanvasView.ActualHeight>height,"Footer did not release canvas space");
-        await viewer.Navigate(2);viewer.SetTool(Tool.Crop);
+        await viewer.Navigate(2);
+        Verification.Require(!viewer.CanvasView.ContextMenu!.HasItems, "Previous document retained by preview menu");
+        viewer.SetTool(Tool.Crop);
         Verification.Require(!viewer.Filmstrip.IsVisible&&!details.IsVisible,"Footer reopened on navigation or edit");
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));viewer.UpdateLayout();
         Verification.Require(viewer.Filmstrip.IsVisible&&details.IsVisible&&viewer.Filmstrip.SelectedIndex==2,"Footer did not reopen on current picture");
         viewer.SetTool(Tool.View);await viewer.Navigate(0);
         log("PASS footer collapsed and expanded, canvas grew, selection followed navigation");
     }
+    static async Task CheckNavigation(Viewer viewer, Options opt, string folder, Action<string> log)
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(folder, "navigation")).FullName;
+        var path = Path.Combine(dir, "1.png");
+        Verification.Png(path, Verification.Pattern(280, 200));
+        Verification.Png(Path.Combine(dir, "2.png"), Verification.Pattern(80, 60));
+        opt.Preload = 0;
+        opt.AutoSave = true;
+        await viewer.Open(path);
+        viewer.SetTool(Tool.Crop);
+        viewer.CanvasView.SetCropSize(111, 77);
+        var move = viewer.Navigate(1);
+        Verification.Require(!await viewer.Save(false) && !await viewer.Navigate(0), "Reentrant navigation or save");
+        Verification.Require(await move && viewer.Index == 1 && viewer.Doc?.Current.PixelWidth == 80, "Wrong next document");
+        Verification.Require(Codec.Read(path).Image.PixelWidth == 111 && await viewer.Navigate(0)
+            && viewer.Doc?.Current.PixelWidth == 111 && !viewer.Doc.Dirty, "Stale crop or dirty state");
+        viewer.SetTool(Tool.Blur);
+        var surface = viewer.CanvasView;
+        surface.ShowMask = false;
+        surface.Mask!.Line(new(10, 10), new(90, 45), 7, false);
+        surface.RefreshMask();
+        surface.ShowMask = true;
+        await viewer.ApplyTool();
+        Verification.Require(viewer.Doc!.Dirty && await viewer.Save(false), "Edit after auto-save");
+        opt.AutoSave = false;
+        opt.Preload = 1;
+        log("PASS pending crop auto-save, overlapping command guard, fresh reload and hidden mask edits");
+    }
+
     static async Task CheckDelete(Viewer viewer,string folder,Action<string> log){
         string dir=Directory.CreateDirectory(Path.Combine(folder,"delete-fixtures")).FullName;
         string[] files=Enumerable.Range(1,3).Select(n=>Path.Combine(dir,$"imagequick-check-{n}.png")).ToArray();

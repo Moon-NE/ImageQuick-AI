@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -20,7 +21,18 @@ internal sealed class Surface:FrameworkElement
             if(refit)Fit();else InvalidateVisual();
         }
     }
-    internal bool ShowMask=true,Subtract;internal int BrushSize=48;internal double MaskOpacity=.42,Ratio;
+    bool showMask = true;
+    internal bool ShowMask {
+        get => showMask;
+        set {
+            if (showMask == value) return;
+            showMask = value;
+            if (value) RefreshMask();
+            else overlay = null;
+            InvalidateVisual();
+        }
+    }
+    internal bool Subtract;internal int BrushSize=48;internal double MaskOpacity=.42,Ratio;
     internal Int32Rect Crop;internal event Action<bool>? Stroke;internal event Action? ViewChanged;
     internal event Action<int>? BrushSizeRequested;
     internal event Action<Point>? PreviewMenuRequested;
@@ -52,13 +64,29 @@ internal sealed class Surface:FrameworkElement
     internal void Reset(BitmapSource? src){EndGesture();Source=src;Preview=null;Comparison=null;SetMask(null);ResetCrop();Fit();}
     internal void ResetCrop(){if(Source!=null)Crop=Pixels.All(Source);InvalidateVisual();}
     internal void SetMask(Mask? value){Mask=value;overlay=null;InvalidateVisual();}
-    internal void RefreshMask(Int32Rect? rect=null){
-        if(Mask==null)return;
-        overlay??=new WriteableBitmap(Mask.W,Mask.H,96,96,PixelFormats.Bgra32,null);
-        var r=rect??new Int32Rect(0,0,Mask.W,Mask.H);if(r.IsEmpty)return;
-        var raw=new byte[checked(r.Width*r.Height*4)];
-        for(int y=0;y<r.Height;y++)for(int x=0;x<r.Width;x++){int i=4*(y*r.Width+x);raw[i]=202;raw[i+1]=205;raw[i+2]=33;raw[i+3]=Mask.Data[(y+r.Y)*Mask.W+r.X+x];}
-        overlay.WritePixels(r,raw,r.Width*4,0);InvalidateVisual();
+    internal void RefreshMask(Int32Rect? rect = null)
+    {
+        if (Mask == null || !ShowMask) return;
+        var r = rect ?? new Int32Rect(0, 0, Mask.W, Mask.H);
+        if (r.IsEmpty) return;
+        overlay ??= new WriteableBitmap(Mask.W, Mask.H, 96, 96, PixelFormats.Bgra32, null);
+        int stride = checked(r.Width * 4);
+        int rows = Math.Clamp(65536 / stride, 1, r.Height);
+        var raw = ArrayPool<byte>.Shared.Rent(stride * rows);
+        try {
+            for (int start = 0; start < r.Height; start += rows) {
+                int count = Math.Min(rows, r.Height - start);
+                for (int y = 0; y < count; y++) {
+                    int source = (r.Y + start + y) * Mask.W + r.X;
+                    for (int x = 0; x < r.Width; x++) {
+                        int i = y * stride + x * 4;
+                        raw[i] = 202; raw[i+1] = 205; raw[i+2] = 33; raw[i+3] = Mask.Data[source + x];
+                    }
+                }
+                overlay.WritePixels(new Int32Rect(r.X, r.Y + start, r.Width, count), raw, stride, 0);
+            }
+        } finally { ArrayPool<byte>.Shared.Return(raw); }
+        InvalidateVisual();
     }
     internal void Fit(){
         fit=true;if(Source!=null&&ActualWidth>0&&ActualHeight>0){double inset=Tool==Tool.Crop?GripReach+2:8;

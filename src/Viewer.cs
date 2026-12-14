@@ -1,13 +1,10 @@
-using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using Microsoft.Win32;
-using Microsoft.VisualBasic.FileIO;
 using static ImageQuick.Ui;
 
 namespace ImageQuick;
@@ -17,13 +14,11 @@ internal sealed partial class Viewer:Window
     readonly Inference ai=new();readonly Grid root=new(),middle=new(),stage=new();
     readonly StackPanel tools=Row(),parameters=new();readonly ListBox strip=new(),album=new();
     readonly TextBlock info=Text("",12,"Muted"),counter=Text("",12),title=Text("",15),task=Text("",12,"Accent");
-    long fileLength;
     readonly StackPanel welcome=new(){HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-    readonly DispatcherTimer idle=new(){Interval=TimeSpan.FromSeconds(20)};
     Button edit=null!,repair=null!,crop=null!,save=null!,undo=null!,redo=null!,settingsButton=null!;
     Border header=null!,paramBox=null!,toolBox=null!,stripBox=null!;StackPanel? statusRow;
     Border footerBar=null!;Button footerToggle=null!;bool footerCollapsed;
-    CancellationTokenSource load=new(),job=new(),preview=new(); string diskHash="",folder="";bool transitioning,working,saving,selecting,allowClose,editing,compare,grid,closing;
+    CancellationTokenSource load=new(),job=new(),preview=new();bool transitioning,working,saving,selecting,allowClose,editing,compare,grid,closing;
     int intensity=55,block=16,feather=3,expand=3;long revision;Slider? brush;TextBox? cropInput;
     WindowStyle oldStyle;WindowState oldState;bool full;Point? savedPosition;
     internal Viewer(Options options){
@@ -32,19 +27,21 @@ internal sealed partial class Viewer:Window
         Theme(this,opt);Content=root;AllowDrop=true;Build();
         InstallPreviewMenu();
         SourceInitialized+=(_,_)=>InitializeFrame();
-        Deactivated+=(_,_)=>CanvasView.EndGesture();
-        Loaded+=(_,_)=>{if(opt.CheckUpdatesOnStartup)_=CheckForUpdates();};
+        Deactivated+=(_,_)=>{CanvasView.EndGesture();EndComparison();};
+        Loaded+=(_,_)=>{
+            if(opt.LoadError!=null)Message(L("读取设置失败，已使用默认值。再次保存设置时会备份原文件。","Could not read settings. Defaults loaded. Saving settings will back up the original file.","設定を読み込めません。既定値を使用し、次回保存時に元のファイルをバックアップします。")+"\n"+opt.LoadError);
+            if(opt.CheckUpdatesOnStartup)_=CheckForUpdates();
+        };
         CanvasView.ViewChanged+=Status;CanvasView.Stroke+=Stroke;CanvasView.BrushSize=opt.Brush;
         CanvasView.BrushSizeRequested+=size=>{if(brush!=null)brush.Value=size;};
-        PreviewKeyDown+=Keys;PreviewKeyUp+=(_,e)=>{if(e.Key==Key.Space && compare){compare=false;CanvasView.Comparison=null;CanvasView.InvalidateVisual();}};
+        PreviewKeyDown+=Keys;PreviewKeyUp+=(_,e)=>{if(e.Key==Key.Space)EndComparison();};
         Drop+=async(_,e)=>{if(e.Data.GetData(DataFormats.FileDrop) is string[] p && p.Length>0)await Open(p[0]);};
-        Closing+=ClosingWindow;Closed+=(_,_)=>{idle.Stop();load.Cancel();CancelWork();ai.Dispose();};
-        idle.Tick+=(_,_)=>ai.ReleaseIdle(opt.Idle);idle.Start();ApplyCache();Status();
+        Closing+=ClosingWindow;Closed+=(_,_)=>{load.Cancel();CancelWork();load.Dispose();job.Dispose();preview.Dispose();ai.Dispose();};
+        ApplyCache();Status();
     }
     string L(string zh,string en,string ja)=>opt.L(zh,en,ja);
-    void ApplyCache(){Tile.Size=Math.Clamp(opt.Thumb,48,144);Gallery.Pictures.Budget=Math.Min(Math.Clamp(opt.CacheMB,32,1024)*1048576L,GC.GetGCMemoryInfo().TotalAvailableMemoryBytes/8);}
+    void ApplyCache(){ai.IdleTime=TimeSpan.FromMinutes(opt.Idle);Tile.Size=Math.Clamp(opt.Thumb,48,144);Gallery.Pictures.Budget=Math.Min(Math.Clamp(opt.CacheMB,32,1024)*1048576L,GC.GetGCMemoryInfo().TotalAvailableMemoryBytes/8);}
     void Build(){
-        root.Children.Clear();root.RowDefinitions.Clear();middle.Children.Clear();middle.ColumnDefinitions.Clear();stage.Children.Clear();tools.Children.Clear();welcome.Children.Clear();
         Rows(root,GridLength.Auto,GridLength.Auto,Star,GridLength.Auto,GridLength.Auto);
         var bar=new DockPanel();var brand=Row();
         var mark=new Image{Source=Icon,Width=24,Height=24,Margin=new(6,0,9,0)};
@@ -113,25 +110,6 @@ internal sealed partial class Viewer:Window
     internal ListBox Filmstrip=>strip;
     void GridItems(){int cols=Math.Max(2,(int)((stage.ActualWidth-40)/142));album.ItemsSource=Files.Chunk(cols).ToArray();}
     void ToggleGrid(){if(Files.Length==0||saving||transitioning)return;grid=!grid;if(grid)GridItems();Status();}
-    internal async Task Open(string path){
-        if(transitioning||saving||closing)return;transitioning=true;
-        try{if(!await Leave())return;CancelWork();string p=Path.GetFullPath(path);bool dir=Directory.Exists(p);var f=dir?p:Path.GetDirectoryName(p)!;
-            var files=await Task.Run(()=>Gallery.Scan(f,opt.Sort));int i=dir?0:Array.FindIndex(files,x=>string.Equals(x,p,StringComparison.OrdinalIgnoreCase));
-            if(i<0||files.Length==0){Message(L("文件夹中没有可打开的图片。","No supported images were found.","対応する画像がありません。"));return;}
-            var pic=await Gallery.Load(files[i],CancellationToken.None);folder=f;Files=files;selecting=true;strip.ItemsSource=Files;selecting=false;ShowPicture(i,pic);
-        }catch(Exception ex){Message(ex.Message);}finally{transitioning=false;Status();}
-    }
-    internal async Task<bool> Navigate(int i){
-        if(i<0||i>=Files.Length||transitioning||saving||closing)return false;if(i==Index){grid=false;Status();return true;}
-        transitioning=true;try{if(!await Leave())return false;CancelWork();var pic=await Gallery.Load(Files[i],CancellationToken.None);ShowPicture(i,pic);return true;}
-        catch(Exception ex){Message(ex.Message);return false;}finally{transitioning=false;Status();}
-    }
-    void ShowPicture(int i,Picture pic){
-        Index=i;fileLength=new FileInfo(Files[i]).Length;grid=false;Doc=new(pic,(long)opt.HistoryMB<<20);diskHash=pic.Hash;editing=false;CanvasView.Tool=Tool.View;CanvasView.Reset(pic.Image);task.Text="";SelectIndex();Status();Preload();
-    }
-    internal async void Preload(){load.Cancel();var c=load=new();var files=Files;int index=Index;
-        foreach(int delta in Enumerable.Range(1,Math.Clamp(opt.Preload,0,2)).SelectMany(x=>new[]{x,-x})){int i=index+delta;if(i<0||i>=files.Length)continue;try{await Gallery.Load(files[i],c.Token);}catch(OperationCanceledException){return;}catch(IOException){}catch(NotSupportedException){}catch(Exception){if(c.IsCancellationRequested)return;}}
-    }
     void Status(){
         if(paramBox==null||stripBox==null)return;
         foreach(var button in tools.Children.OfType<Button>())if(button.Tag is Tool mode){if(mode==CanvasView.Tool)button.SetResourceReference(BackgroundProperty,"Hover");else button.ClearValue(BackgroundProperty);}
@@ -141,53 +119,16 @@ internal sealed partial class Viewer:Window
         footerToggle.Visibility=has?Visibility.Visible:Visibility.Collapsed;
         footerBar.Visibility=has&&!footerCollapsed?Visibility.Visible:Visibility.Collapsed;
         stripBox.Visibility=has&&!footerCollapsed&&!grid?Visibility.Visible:Visibility.Collapsed;
-        save.IsEnabled=has&&(Doc!.Dirty||HasPendingCrop)&&!saving&&!working;
-        undo.IsEnabled=has&&Doc!.CanUndo&&!working;redo.IsEnabled=has&&Doc!.CanRedo&&!working;
+        save.IsEnabled=has&&(Doc!.Dirty||HasPendingCrop)&&!saving&&!working&&!transitioning;
+        undo.IsEnabled=has&&Doc!.CanUndo&&!working&&!transitioning&&!saving;redo.IsEnabled=has&&Doc!.CanRedo&&!working&&!transitioning&&!saving;
         edit.IsEnabled=repair.IsEnabled=crop.IsEnabled=has&&!saving&&!working&&!transitioning;
-        paramBox.IsEnabled=CanvasView.IsEnabled=!saving;
+        paramBox.IsEnabled=CanvasView.IsEnabled=!saving&&!transitioning;
         if(!has){counter.Text="";title.Text="";info.Text="";return;}
         counter.Text=(Index+1)+" / "+Files.Length;title.Text=(Doc!.Dirty||HasPendingCrop?"●  ":"")+Path.GetFileName(Files[Index]);Title=title.Text+"  ·  ImageQuick AI";
-        var s=Doc.Current;long len=fileLength;
+        var s=Doc.Current;long len=Doc.FileLength;
         info.Text=$"{s.PixelWidth} × {s.PixelHeight}   {Codec.Format(Files[Index]).ToUpperInvariant()}   {len/1048576d:0.##} MB   {CanvasView.Zoom:P0}";
         if(CanvasView.Tool==Tool.Crop){info.Text+=$"   → {CanvasView.Crop.Width} × {CanvasView.Crop.Height}";if(cropInput!=null&&!cropInput.IsKeyboardFocusWithin)cropInput.Text=CanvasView.Crop.Width+" × "+CanvasView.Crop.Height;}
     }
-    async Task<bool> Leave(){
-        if(Doc==null||(!Doc.Dirty&&!HasPendingCrop))return true;if(opt.AutoSave)return await Save(false);
-        var answer=MessageBox.Show(this,L("保存当前图片的修改？","Save changes to this image?","この画像の変更を保存しますか？"),"ImageQuick AI",MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
-        return answer==MessageBoxResult.No||answer==MessageBoxResult.Yes&&await Save(false);
-    }
-    internal async Task<bool> Save(bool asNew,Func<BitmapSource>? resize=null,string? suggestedName=null){
-        if(Doc==null||Index<0||saving||working)return false;if(!asNew&&!Doc.Dirty&&!HasPendingCrop)return true;
-        var pendingCrop=HasPendingCrop?CropOperation():null;
-        CanvasView.EndGesture();saving=true;Status();try{
-            var doc=Doc;string src=Files[Index],path=src;int quality=opt.Quality;
-            if(asNew){var d=new SaveFileDialog{FileName=suggestedName??Path.GetFileName(src),InitialDirectory=folder,Filter="PNG|*.png|JPEG|*.jpg;*.jpeg|WebP|*.webp|BMP|*.bmp|TIFF|*.tif;*.tiff",FilterIndex=Array.IndexOf(new[]{"png","jpg","webp","bmp","tif"},Codec.Format(src))+1};
-                if(d.ShowDialog(this)!=true)return false;path=d.FileName;}
-            bool same=string.Equals(path,src,StringComparison.OrdinalIgnoreCase);string fmt=Codec.Format(path);
-            if(same&&(doc.Original.ConvertedColor||fmt!=doc.Original.Format)){Message(L("此文件使用特殊色彩空间、浮点像素或与扩展名不同的格式。请另存为新文件。","This file uses a converted color model, floating point pixels or a mismatched extension. Save to a new file.","特殊な色空間・浮動小数点画像または拡張子の不一致です。別名で保存してください。"));return false;}
-            string? expected=same?diskHash:File.Exists(path)?await Task.Run(()=>Codec.Digest(path)):null;
-            var transform=resize??pendingCrop;
-            bool changed=doc.Dirty||transform!=null;
-            if(doc.Original.Frames>1 && !same && changed && MessageBox.Show(this,L("将当前帧另存为单帧图片？","Save the current frame as a single image?","現在のフレームを単一画像として保存しますか？"),Title,MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return false;
-            if(asNew && (fmt!=doc.Original.Format || fmt is "webp" or "jpg" || (doc.Original.SourceBits>32 && fmt=="bmp"))){
-                if(!SaveOptions(fmt,ref quality))return false;
-            }
-            if(!changed&&same)return true;
-            var output=transform!=null?await Task.Run(transform):doc.Current;
-            string hash=!changed && !same && fmt==doc.Original.Format?
-                await Task.Run(()=>Codec.Duplicate(src,path,diskHash,expected,opt.Backup)):
-                await Task.Run(()=>Codec.Save(doc.Original,output,path,expected,opt.Backup,quality));
-            if(same){
-                fileLength=new FileInfo(path).Length;diskHash=hash;
-                if(transform!=null){doc.Replace(output);RefreshEdit();}
-                doc.MarkSaved();Gallery.Pictures.Clear();Gallery.Thumbnails.Clear();strip.Items.Refresh();SelectIndex();
-            }
-            else{var f=Path.GetDirectoryName(path)!;var files=await Task.Run(()=>Gallery.Scan(f,opt.Sort));var pic=await Gallery.Load(path,CancellationToken.None);folder=f;Files=files;selecting=true;strip.ItemsSource=files;selecting=false;ShowPicture(Array.FindIndex(files,x=>string.Equals(path,x,StringComparison.OrdinalIgnoreCase)),pic);}
-            if(editing)SelectTool(Tool.View);
-            task.Text=L("已保存","Saved","保存済み");return true;
-        }catch(Exception ex){Message(ex.Message);return false;}finally{saving=false;Status();}
-    }
-    async void ClosingWindow(object? sender,CancelEventArgs e){if(allowClose)return;e.Cancel=true;if(saving||transitioning||closing)return;closing=true;try{CancelWork();if(await Leave()){allowClose=true;_ = Dispatcher.BeginInvoke(Close);}}finally{closing=false;}}
     void Message(string s)=>MessageBox.Show(this,s,"ImageQuick AI",MessageBoxButton.OK,MessageBoxImage.Information);
     void Pick(){var d=new OpenFileDialog{Filter="Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff"};if(d.ShowDialog(this)==true)_=Open(d.FileName);}
     void Folder(){var d=new OpenFolderDialog();if(d.ShowDialog(this)==true)_=Open(d.FolderName);}
@@ -196,26 +137,15 @@ internal sealed partial class Viewer:Window
         try{PreviewShell.RevealFile(Files[Index]);}
         catch(Exception ex){Message(L("无法打开图片所在文件夹。","Could not open the image folder.","画像のフォルダーを開けませんでした。")+"\n"+ex.Message);}
     }
-    async Task Delete(){
-        if(Index<0||saving||transitioning||closing)return;
-        transitioning=true;
-        try{
-            CancelWork();load.Cancel();
-            int removed=Index;string path=Files[removed];
-            FileSystem.DeleteFile(path,UIOption.OnlyErrorDialogs,RecycleOption.SendToRecycleBin,UICancelOption.ThrowException);
-            Files=Files.Where(f=>f!=path).ToArray();selecting=true;strip.ItemsSource=Files;selecting=false;
-            Index=-1;Doc=null;editing=grid=compare=false;CanvasView.Tool=Tool.View;CanvasView.Reset(null);Title="ImageQuick AI";
-            if(Files.Length>0){
-                int next=Math.Min(removed,Files.Length-1);
-                try{ShowPicture(next,await Gallery.Load(Files[next],CancellationToken.None));}
-                catch{grid=true;GridItems();throw;}
-            }
-        }catch(OperationCanceledException){}catch(Exception ex){Message(ex.Message);}finally{transitioning=false;Status();}
-    }
     void Screen(){if(!full){oldStyle=WindowStyle;oldState=WindowState;savedPosition=new(Left,Top);WindowStyle=WindowStyle.None;WindowState=WindowState.Maximized;}
         else{WindowStyle=oldStyle;WindowState=oldState;if(oldState==WindowState.Normal && savedPosition is {} p){Left=p.X;Top=p.Y;}}full=!full;}
+    void EndComparison(){
+        if(!compare)return;
+        compare=false;CanvasView.Comparison=null;CanvasView.InvalidateVisual();
+    }
     void History(bool forward){if(Doc==null||saving||transitioning)return;CancelWork();if(forward)Doc.Redo();else Doc.Undo();RefreshEdit();}
     async void Keys(object s,KeyEventArgs e){
+        if(transitioning||saving||closing){e.Handled=true;return;}
         bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control),shift=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         if(ctrl&&e.Key==Key.S){e.Handled=true;if(!e.IsRepeat)await Save(shift||CanUsePreview&&Doc?.Dirty==false);return;}
         if(Keyboard.FocusedElement is TextBox||Keyboard.FocusedElement is ComboBox)return;

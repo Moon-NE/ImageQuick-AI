@@ -33,13 +33,14 @@ internal static class Pixels
             Buffer.BlockCopy(input,(y*w+x)*b,output,(yy*ow+xx)*b,b);
         }});return From(output,ow,oh,src.Format,src.DpiX,src.DpiY);
     }
-    internal static BitmapSource Straighten(BitmapSource src,double angle){
+    internal static BitmapSource Straighten(BitmapSource src,double angle,CancellationToken ct=default){
+        ct.ThrowIfCancellationRequested();
         if(Math.Abs(angle)<.001)return src;
         var w=src.PixelWidth;var h=src.PixelHeight;var b=Bpp(src);var input=Read(src,All(src));var dst=new byte[input.Length];
         double a=angle*Math.PI/180,cs=Math.Cos(a),sn=Math.Sin(a),cx=(w-1)*.5,cy=(h-1)*.5;
         // Scale just enough to keep all four corners inside the original image.
         double zoom=Math.Max(Math.Abs(cs)+Math.Abs(sn)*h/w,Math.Abs(cs)+Math.Abs(sn)*w/h);
-        Parallel.For(0,h,y=>{for(int x=0;x<w;x++){
+        Parallel.For(0,h,new ParallelOptions{CancellationToken=ct},y=>{for(int x=0;x<w;x++){
             double fx=Math.Clamp(cx+((x-cx)*cs+(y-cy)*sn)/zoom,0,w-1),fy=Math.Clamp(cy+(-(x-cx)*sn+(y-cy)*cs)/zoom,0,h-1);
             int x0=(int)fx,y0=(int)fy,x1=Math.Min(x0+1,w-1),y1=Math.Min(y0+1,h-1);double u=fx-x0,v=fy-y0;
             for(int k=0;k<b;k+=b/4){
@@ -50,9 +51,9 @@ internal static class Pixels
         }});return From(dst,w,h,src.Format,src.DpiX,src.DpiY);
     }
 }
-internal sealed record Picture(BitmapSource Image,string Format,string Hash,PngInfo? Png, BitmapMetadata? Metadata,System.Collections.ObjectModel.ReadOnlyCollection<ColorContext>? Colors,int Frames,int SourceBits,WebInfo? Web=null,bool ConvertedColor=false)
+internal sealed record Picture(BitmapSource Image,string Format,string Hash,long FileLength,PngInfo? Png, BitmapMetadata? Metadata,System.Collections.ObjectModel.ReadOnlyCollection<ColorContext>? Colors,int Frames,int SourceBits,WebInfo? Web=null,bool ConvertedColor=false)
 {
-    internal long Bytes=>(long)Image.PixelWidth*Image.PixelHeight*Pixels.Bpp(Image)+(Png?.Bytes??0);
+    internal long Bytes=>(long)Image.PixelWidth*Image.PixelHeight*Pixels.Bpp(Image)+(Png?.Bytes??0)+(Web?.Bytes??0);
 }
 internal sealed class Document(Picture original,long budget)
 {
@@ -64,7 +65,14 @@ internal sealed class Document(Picture original,long budget)
     internal bool Dirty=>saved!=id;
     internal bool CanUndo=>pos>0;
     internal bool CanRedo=>pos<steps.Count;
-    internal void MarkSaved()=>saved=id;
+    internal string DiskHash { get; private set; } = original.Hash;
+    internal long FileLength { get; private set; } = original.FileLength;
+    internal void MarkSaved(Picture written)
+    {
+        saved = id;
+        DiskHash = written.Hash;
+        FileLength = written.FileLength;
+    }
     void Push(Step step,BitmapSource next){
         while(steps.Count>pos){used-=steps[^1].Cost;steps.RemoveAt(steps.Count-1);}
         steps.Add(step);used+=step.Cost;pos++;id=step.AfterId;Current=next;

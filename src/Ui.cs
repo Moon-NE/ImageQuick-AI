@@ -45,8 +45,8 @@ internal static class Ui
 internal sealed class Tile:Image
 {
     internal static int Size=80;CancellationTokenSource? stop;
-    public Tile(){Stretch=Stretch.UniformToFill;SnapsToDevicePixels=true;DataContextChanged+=(_,_)=>Reload();Loaded+=(_,_)=>Reload();Unloaded+=(_,_)=>{stop?.Cancel();Source=null;};}
-    async void Reload(){stop?.Cancel();Source=null;if(!IsLoaded||DataContext is not string path)return;var c=stop=new();try{
+    public Tile(){Stretch=Stretch.UniformToFill;SnapsToDevicePixels=true;DataContextChanged+=(_,_)=>Reload();Loaded+=(_,_)=>Reload();Unloaded+=(_,_)=>{stop?.Cancel();stop?.Dispose();stop=null;Source=null;ToolTip=null;};}
+    async void Reload(){stop?.Cancel();stop?.Dispose();stop=null;Source=null;ToolTip=null;if(!IsLoaded||DataContext is not string path)return;var c=stop=new();try{
         var img=await Gallery.Thumb(path,Size*2,c.Token);if(!c.IsCancellationRequested)Source=img;
     }catch(Exception ex) when (ex is not OutOfMemoryException){if(!c.IsCancellationRequested)ToolTip=ex.Message;}}
 }

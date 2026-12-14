@@ -17,7 +17,7 @@ internal static class AiEdits
         int top=Math.Clamp(patch.Y+(patch.Height-side)/2,Math.Min(0,h-side),Math.Max(0,h-side));
         var real=new Int32Rect(Math.Max(0,left),Math.Max(0,top),Math.Min(w,left+side)-Math.Max(0,left),Math.Min(h,top+side)-Math.Max(0,top));
         byte[] pixels=Pixels.Read(Pixels.Convert(src,PixelFormats.Bgra32),real),rgb=new byte[512*512*3],stencil=new byte[512*512];
-        var modelMask=mask.Weights(patch,expand+feather,0);
+        var modelMask=mask.Weights(patch,expand+feather,0,ct:ct);
         Parallel.For(0,512,y=>{for(int x=0;x<512;x++){
             int i=y*512+x;double xx=left+(x+.5)*side/512-.5,yy=top+(y+.5)*side/512-.5;
             for(int c=0;c<3;c++)rgb[i*3+c]=(byte)Math.Round(Sample(pixels,real.Width,real.Height,4,2-c,xx-real.X,yy-real.Y));
@@ -25,7 +25,7 @@ internal static class AiEdits
             if(mx>=0&&mx<patch.Width&&my>=0&&my<patch.Height&&modelMask[my*patch.Width+mx]>.02)stencil[i]=255;
         }});
         var predicted=await ai.Run(true,rgb,stencil,opt.Backend,opt.Gpu,opt.GetModel(true),ct,fallback).ConfigureAwait(false);
-        var alpha=mask.Weights(patch,expand,feather);var bytes=Pixels.Read(src,patch);bool high=Pixels.Bpp(src)==8;
+        var alpha=mask.Weights(patch,expand,feather,ct:ct);var bytes=Pixels.Read(src,patch);bool high=Pixels.Bpp(src)==8;
         Parallel.For(0,patch.Height,y=>{for(int x=0;x<patch.Width;x++){int i=y*patch.Width+x;if(alpha[i]<=0)continue;
             for(int c=0;c<3;c++)Effects.Blend(bytes,i,c,high,Sample(predicted,512,512,3,2-c,(patch.X+x-left+.5)*512/side-.5,(patch.Y+y-top+.5)*512/side-.5)*(high?257:1),alpha[i]);}});
         return new(patch,bytes);
@@ -47,10 +47,11 @@ internal static class AiEdits
         Parallel.For(0,sh,y=>{for(int x=0;x<sw;x++){int i=y*sw+x,xx=(int)((long)x*w/sw),yy=(int)((long)y*h/sh);
             float l=(float)Lum(rgb,(yy*w+xx)*4),p=(float)Probability((x+.5)*w/sw,(y+.5)*h/sh);
             meanI[i]=l;meanP[i]=p;corrI[i]=l*l;corrIP[i]=l*p;}});
-        foreach(var a in new[]{meanI,meanP,corrI,corrIP}){ct.ThrowIfCancellationRequested();Effects.Smooth(a,sw,sh,2);}
+        var scratch = new float[sw*sh];
+        foreach(var a in new[]{meanI,meanP,corrI,corrIP}){ct.ThrowIfCancellationRequested();Effects.Smooth(a,sw,sh,2,scratch,ct);}
         for(int i=0;i<meanI.Length;i++){float slope=(corrIP[i]-meanI[i]*meanP[i])/(Math.Max(0,corrI[i]-meanI[i]*meanI[i])+.0016f);
             corrI[i]=slope;corrIP[i]=meanP[i]-slope*meanI[i];}
-        Effects.Smooth(corrI,sw,sh,2);Effects.Smooth(corrIP,sw,sh,2);var mask=new Mask(w,h);
+        Effects.Smooth(corrI,sw,sh,2,scratch,ct);Effects.Smooth(corrIP,sw,sh,2,scratch,ct);var mask=new Mask(w,h);
         Parallel.For(0,h,new ParallelOptions{CancellationToken=ct},y=>{for(int x=0;x<w;x++){
             double p=Probability(x+.5,y+.5);
             int i=(int)((long)y*sh/h)*sw+(int)((long)x*sw/w);double q=corrI[i]*Lum(rgb,(y*w+x)*4)+corrIP[i];

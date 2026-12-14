@@ -125,7 +125,7 @@ internal sealed partial class Viewer
             } else {
                 var image = CanvasView.Comparison ?? document.Current;
                 using var png = await Task.Run(() => EncodePreviewPng(image));
-                if (copyRequest != request || closing || allowClose) return;
+                if (copyRequest != request || Doc != document || closing || allowClose) return;
                 var data = new DataObject();
                 data.SetData("PNG", png, false);
                 data.SetImage(Pixels.Convert(image, PixelFormats.Bgra32));

@@ -22,13 +22,17 @@ internal sealed partial class Viewer
 {
     Task<(ReleaseInfo? Latest,bool Failed)>? updateCheck;
 
-    Task<(ReleaseInfo? Latest,bool Failed)> CheckForUpdates(){
+    long lastUpdateCheck;
+    Task<(ReleaseInfo? Latest,bool Failed)> CheckForUpdates(bool force=false){
         if(updateCheck is {IsCompleted:false})return updateCheck;
+        if(!force && updateCheck is {IsCompletedSuccessfully:true} && !updateCheck.Result.Failed &&
+            Stopwatch.GetElapsedTime(lastUpdateCheck)<TimeSpan.FromMinutes(10)) return updateCheck;
         return updateCheck=ReadLatest();
     }
     async Task<(ReleaseInfo?,bool)> ReadLatest(){
         try{
             var latest=await Updates.Latest();
+            lastUpdateCheck=Stopwatch.GetTimestamp();
             var row=(StackPanel)settingsButton.Content;
             if(row.Children.Count>1)row.Children.RemoveAt(1);
             string tip=L("设置","Settings","設定");
@@ -57,11 +61,11 @@ internal sealed partial class Viewer
             catch(System.ComponentModel.Win32Exception ex){status.Text=ex.Message;}
         };
         row.Children.Add(download);
-        check.Click+=async(_,_)=>await Refresh();
-        async Task Refresh(){
+        check.Click+=async(_,_)=>await Refresh(true);
+        async Task Refresh(bool force=false){
             check.IsEnabled=false;download.Visibility=Visibility.Collapsed;
             status.Text=L("正在检查 GitHub…","Checking GitHub…","GitHub を確認中…");
-            var (latest,failed)=await CheckForUpdates();
+            var (latest,failed)=await CheckForUpdates(force);
             check.IsEnabled=true;
             if(failed||latest==null){
                 status.Text=failed?L("无法连接或读取版本信息，可重试或查看发布页。","Could not read the release information. Retry or open GitHub Releases.","リリース情報を取得できません。再試行するか、公開ページを開いてください。"):
@@ -84,7 +88,15 @@ internal sealed partial class Viewer
         int q=quality;if(fmt is "jpg" or "webp")Slider(p,L("编码质量","Quality","品質"),1,100,q,n=>q=n);
         p.Children.Add(Button(L("保存","Save","保存"),"\uE74E",()=>w.DialogResult=true));var ok=w.ShowDialog()==true;quality=q;return ok;
     }
-    void Settings(){
+    void StoreSettings()
+    {
+        try { opt.Store(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            Message(L("设置仅在本次运行生效，无法写入文件。","Settings could not be saved. Changes apply to this session only.","設定を保存できません。今回の起動中のみ有効です。") + "\n" + ex.Message);
+        }
+    }
+
+    async void Settings(){
         if(saving||transitioning||working)return;
         var w=new Window{Owner=this,Title=L("设置","Settings","設定"),Width=540,Height=690,MaxHeight=SystemParameters.WorkArea.Height-40,WindowStartupLocation=WindowStartupLocation.CenterOwner};Theme(w,opt);
         var p=new StackPanel{Margin=new(20,10,20,16)};w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -105,14 +117,23 @@ internal sealed partial class Viewer
         Slider(p,L("空闲释放时间 (分钟)","Unload after idle (minutes)","自動解放 (分)"),1,30,opt.Idle,n=>opt.Idle=n);
         p.Children.Add(Button(L("释放模型和显存","Unload models","モデルを解放"),"",()=>{ai.Release();Details();}));
         foreach(bool erase in new[]{true,false}){
+            int selection=0;
             var line=Text((erase?"LaMa · ":"U²-NetP · ")+Path.GetFileName(opt.GetModel(erase).Path));p.Children.Add(line);
             p.Children.Add(Button(L("选择已适配的 ONNX 模型","Choose compatible ONNX model","互換 ONNX モデルを選択"),"",async()=>{
                 var d=new OpenFileDialog{Filter="ONNX|*.onnx"};if(d.ShowDialog(w)!=true)return;try{
-                    var hash=await Task.Run(()=>Codec.Digest(d.FileName));if(erase){opt.EraseModel=d.FileName;opt.EraseHash=hash;}else{opt.SegModel=d.FileName;opt.SegHash=hash;}ai.Release();line.Text=Path.GetFileName(d.FileName);
-                }catch(Exception ex){Message(ex.Message);}
+                    int request=++selection;
+                    line.Text=L("正在校验模型，请稍候…","Verifying model, please wait…","モデルを確認中です…");
+                    var hash=await Task.Run(()=>Codec.Digest(d.FileName));
+                    if(!w.IsVisible || selection!=request)return;
+                    if(erase){opt.EraseModel=d.FileName;opt.EraseHash=hash;}else{opt.SegModel=d.FileName;opt.SegHash=hash;}ai.Release();line.Text=Path.GetFileName(d.FileName);
+                }catch(Exception ex){
+                    if(!w.IsVisible)return;
+                    line.Text=Path.GetFileName(opt.GetModel(erase).Path);
+                    Message(ex.Message);
+                }
             }));
         }
-        p.Children.Add(Button(L("恢复内置模型","Use bundled models","同梱モデルに戻す"),"",()=>{opt.EraseModel=opt.SegModel="";ai.Release();w.Close();}));
+        p.Children.Add(Button(L("恢复内置模型","Use bundled models","同梱モデルに戻す"),"",()=>{opt.EraseModel=opt.SegModel=opt.EraseHash=opt.SegHash="";ai.Release();w.Close();}));
         Head(L("编辑与保存","Editing and saving","編集と保存"));Slider(p,L("默认笔刷 (px)","Default brush (px)","既定のブラシ (px)"),1,512,opt.Brush,n=>opt.Brush=n);
         Check(p,L("松开鼠标后自动应用","Apply on mouse release","マウスを離して適用"),opt.Auto,b=>opt.Auto=b);
         Slider(p,L("默认编码质量","Default quality","既定の品質"),1,100,opt.Quality,n=>opt.Quality=n);
@@ -133,8 +154,8 @@ internal sealed partial class Viewer
             catch(Exception ex){Message(ex.Message);}
         }));
         p.Children.Add(Button(L("完成","Done","完了"),"",w.Close));var old=opt.Sort;w.ShowDialog();
-        try{opt.Store();}catch(IOException ex){Message(ex.Message);}ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;if(CanvasView.Tool!=Tool.Crop)Panel();
-        if(Index>=0&&old!=opt.Sort){var current=Files[Index];Files=Gallery.Scan(folder,opt.Sort);Index=Array.FindIndex(Files,f=>string.Equals(f,current,StringComparison.OrdinalIgnoreCase));selecting=true;strip.ItemsSource=Files;selecting=false;SelectIndex();}
+        StoreSettings();ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;if(CanvasView.Tool!=Tool.Crop)Panel();
+        if (old != opt.Sort) await RefreshOrder();
         Preload();Status();
     }
 }

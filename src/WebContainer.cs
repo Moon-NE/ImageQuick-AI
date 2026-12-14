@@ -9,6 +9,7 @@ internal sealed class WebInfo
 {
     internal readonly List<(string Tag,byte[] Data)> Metadata=[];
     internal bool Lossless,Animated;
+    internal long Bytes => Metadata.Sum(c => (long)c.Data.Length);
     internal static WebInfo Read(Stream s){
         var info=new WebInfo();using var r=new BinaryReader(s,Encoding.ASCII,true);
         string Tag()=>Encoding.ASCII.GetString(r.ReadBytes(4));

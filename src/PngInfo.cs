@@ -21,13 +21,13 @@ internal sealed class PngInfo
     internal static PngInfo Read(Stream input,Stream? output=null,PngInfo? restore=null){
         var info=new PngInfo();var sig=new byte[8];input.ReadExactly(sig);
         if(!sig.SequenceEqual(Signature))throw new InvalidDataException("PNG 文件头无效。");
-        output?.Write(sig);var header=new byte[8];var buf=new byte[65536];var end=new byte[4];bool first=true,hasData=false;
+        output?.Write(sig);var header=new byte[8];var buf=new byte[65536];var end=new byte[4];bool first=true,hasData=false;long retained=0;
         while(true){
             input.ReadExactly(header);int len=BinaryPrimitives.ReadInt32BigEndian(header);string type=Encoding.ASCII.GetString(header,4,4);
             if(len<0||len>input.Length-input.Position-4 || first && (type!="IHDR"||len!=13))throw new InvalidDataException("PNG 数据块长度或顺序无效。");
             first=false;if(type=="acTL")info.Animated=true;
             bool keep=Keep.Contains(type);
-            if(keep && (long)len+info.Bytes>128L<<20)throw new InvalidDataException("PNG 元数据超过 128 MiB，已停止处理。");
+            if(keep && (retained+=len)>128L<<20)throw new InvalidDataException("PNG 元数据超过 128 MiB，已停止处理。");
             byte[]? data=keep?new byte[len]:null;
             bool emit=output!=null && !(restore!=null && keep);
             if(emit)output!.Write(header);

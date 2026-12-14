@@ -2,11 +2,13 @@
 
 [Project homepage](../README.md) · [简体中文](使用说明.md)
 
+To upgrade from 1.0.0, 1.1.0 or 1.2.0, close the app and extract the contents of the 1.3.0 update ZIP into the folder containing the existing `ImageQuickAI.exe`. Allow overwriting and keep the original folder. Your settings and any installed CUDA extension are preserved. Open **Settings** to confirm version 1.3.0.
+
 ## Open a folder and review images
 
 Extract the portable ZIP, then open `ImageQuickAI.exe`. To switch the interface to English on first launch, open the gear icon (**设置**), select **English** under **界面语言**, and restart.
 
-Drag a folder or one of its images into the window. Press the arrow keys to browse the folder, or open the thumbnail grid. The viewer supports PNG, JPEG, static WebP, BMP, and TIFF. Scroll to zoom around the pointer. In the viewer, double-click anywhere on the image with the left mouse button to fit it to the window and center it again. Use **100%** to inspect individual pixels. Use the bottom-right toggle to hide or show image details and thumbnails. Press **Delete** once to send the current image to the Recycle Bin and discard its unsaved edits.
+Drag a folder or one of its images into the window. Press the arrow keys to browse the folder, or open the thumbnail grid. The viewer supports PNG, JPEG, static WebP, BMP, and TIFF. Scroll to zoom around the pointer. In the viewer, double-click anywhere on the image with the left mouse button to fit it to the window and center it again. Use **100%** to inspect individual pixels. Use the bottom-right toggle to hide or show image details and thumbnails. Press **Delete** once to send the current image to the Recycle Bin and discard its unsaved edits. If another program changed the file, reopen it to confirm its contents before deleting.
 
 Right-click the preview to copy, edit, recycle, save as, or open the file in another app. **Ctrl+C** copies the full-resolution image for pasting into a chat or document. **Ctrl+Shift+C** copies its full file path. Press **Ctrl+S** in an unchanged preview to save a copy. After editing, **Ctrl+S** saves the current file.
 
@@ -24,13 +26,15 @@ Select **AI repair** or **Crop** beside **Edit** to open either tool directly. D
 
 ## Save a PNG for reuse in ComfyUI
 
-Press **Ctrl+S** to overwrite the current file and return to browsing, or **Ctrl+Shift+S** to save a copy. Choose PNG when you want to keep a PNG's embedded generation data. The encoder preserves its original text chunks, including compressed text, and verifies the saved pixels and metadata before replacing the file. Dropping the edited PNG into ComfyUI loads the original graph. Cropping and brush strokes affect the saved pixels and are not added as graph nodes.
+After editing, press **Ctrl+S** to overwrite the current file and return to browsing, or **Ctrl+Shift+S** to save a copy. Choose PNG when you want to keep a PNG's embedded generation data. The encoder preserves its original text chunks, including compressed text, and verifies the saved pixels and metadata before replacing the file. Dropping the edited PNG into ComfyUI loads the original graph. Cropping and brush strokes affect the saved pixels and are not added as graph nodes.
 
-Settings include backups on overwrite and automatic saving when switching images. JPEG and lossy WebP are re-encoded at the selected quality. When editing a multi-frame file, save the current frame to a new file.
+An unchanged same-format copy preserves the complete original file. Settings include backups on overwrite and automatic saving when switching images. JPEG and lossy WebP are re-encoded at the selected quality. When editing a multi-frame file, save the current frame to a new file.
+
+Settings live in %LOCALAPPDATA%\ImageQuickAI\settings.json. If the app cannot read the file, it opens with defaults and backs up the existing file the next time you save settings. If a write fails, changes apply only to this session.
 
 ## Software updates
 
-Open **Settings** to check the latest stable release on GitHub. When a newer version is available, select **Download portable app** to download it in your browser. Enable **Check for updates at startup** to see the new version beside the settings icon when you open the app.
+Open **Settings** to check the latest stable release on GitHub. Automatic checks reuse a successful result for ten minutes. Select **Check for updates** to refresh immediately. When a newer version is available, select **Download portable app** to download it in your browser. Enable **Check for updates at startup** to see the new version beside the settings icon when you open the app.
 
 ## Local AI processing
 

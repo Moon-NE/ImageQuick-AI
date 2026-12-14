@@ -19,38 +19,72 @@ internal sealed class Mask(int w,int h)
         }
     }
     internal Int32Rect Bounds(){
-        int l=W,t=H,r=-1,b=-1;
-        for(int y=0;y<H;y++)for(int x=0;x<W;x++)if(Data[y*W+x]>0){l=Math.Min(l,x);r=Math.Max(r,x);t=Math.Min(t,y);b=y;}
-        return r<0?Int32Rect.Empty:new(l,t,r-l+1,b-t+1);
+        int left = W, top = H, right = -1, bottom = -1;
+        for (int y = 0; y < H; y++) {
+            var row = Data.AsSpan(y * W, W);
+            int start = row.IndexOfAnyExcept((byte)0);
+            if (start < 0) continue;
+            left = Math.Min(left, start);
+            right = Math.Max(right, row.LastIndexOfAnyExcept((byte)0));
+            top = Math.Min(top, y);
+            bottom = y;
+        }
+        return right < 0 ? Int32Rect.Empty : new(left, top, right - left + 1, bottom - top + 1);
     }
     internal static Int32Rect Pad(Int32Rect r,int padding,int w,int h){
         int l=Math.Max(0,r.X-padding),t=Math.Max(0,r.Y-padding);
         return new(l,t,Math.Min(w,r.X+r.Width+padding)-l,Math.Min(h,r.Y+r.Height+padding)-t);
     }
-    internal float[] Weights(Int32Rect area,int expand,int feather,bool invert=false){
+    internal float[] Weights(Int32Rect area,int expand,int feather,bool invert=false,float[]? scratch=null,CancellationToken ct=default){
+        ct.ThrowIfCancellationRequested();
         int w=area.Width,h=area.Height;var a=new float[w*h];for(int y=0;y<h;y++)for(int x=0;x<w;x++){
             float f=Data[(y+area.Y)*W+x+area.X]/255f;a[y*w+x]=invert?1-f:f;
         }
-        if(expand>0){var tmp=new float[a.Length];Parallel.For(0,h,y=>{for(int x=0;x<w;x++){float m=0;for(int n=Math.Max(0,x-expand);n<=Math.Min(w-1,x+expand);n++)m=Math.Max(m,a[y*w+n]);tmp[y*w+x]=m;}});
-            Parallel.For(0,w,x=>{for(int y=0;y<h;y++){float m=0;for(int n=Math.Max(0,y-expand);n<=Math.Min(h-1,y+expand);n++)m=Math.Max(m,tmp[n*w+x]);a[y*w+x]=m;}});}
-        if(feather>0)Effects.Smooth(a,w,h,Math.Max(1,feather/2));return a;
+        if(expand>0){var tmp=scratch??new float[a.Length];var options=new ParallelOptions{CancellationToken=ct};Parallel.For(0,h,options,y=>{for(int x=0;x<w;x++){float m=0;for(int n=Math.Max(0,x-expand);n<=Math.Min(w-1,x+expand);n++)m=Math.Max(m,a[y*w+n]);tmp[y*w+x]=m;}});
+            Parallel.For(0,w,options,x=>{for(int y=0;y<h;y++){float m=0;for(int n=Math.Max(0,y-expand);n<=Math.Min(h-1,y+expand);n++)m=Math.Max(m,tmp[n*w+x]);a[y*w+x]=m;}});}
+        if(feather>0)Effects.Smooth(a,w,h,Math.Max(1,feather/2),scratch??new float[a.Length],ct);return a;
     }
 }
 internal sealed record Patch(Int32Rect Area,byte[] Data);
 internal static class Effects
 {
     // Three separable box convolutions approximate a Gaussian with bounded work per pixel.
-    internal static void Smooth(float[] input,int w,int h,int radius){
-        if(radius<=0)return;
-        var tmp=new float[input.Length];int n=2*radius+1;
-        for(int pass=0;pass<3;pass++){
-            Parallel.For(0,h,y=>{
-                int o=y*w;double sum=0;for(int k=-radius;k<=radius;k++)sum+=input[o+Math.Clamp(k,0,w-1)];
-                for(int x=0;x<w;x++){tmp[o+x]=(float)(sum/n);sum+=input[o+Math.Min(w-1,x+radius+1)]-input[o+Math.Max(0,x-radius)];}
+    internal static void Smooth(float[] input, int w, int h, int radius, float[] tmp, CancellationToken ct)
+    {
+        if (radius <= 0) return;
+        int n = 2 * radius + 1;
+        var options = new ParallelOptions { CancellationToken = ct };
+        for (int pass = 0; pass < 3; pass++) {
+            Parallel.For(0, h, options, y => {
+                int row = y * w;
+                double sum = 0;
+                for (int k = -radius; k <= radius; k++) sum += input[row + Math.Clamp(k, 0, w - 1)];
+                for (int x = 0; x < w; x++) {
+                    tmp[row + x] = (float)(sum / n);
+                    sum += input[row + Math.Min(w - 1, x + radius + 1)] - input[row + Math.Max(0, x - radius)];
+                }
             });
-            Parallel.For(0,w,x=>{
-                double sum=0;for(int k=-radius;k<=radius;k++)sum+=tmp[Math.Clamp(k,0,h-1)*w+x];
-                for(int y=0;y<h;y++){input[y*w+x]=(float)(sum/n);sum+=tmp[Math.Min(h-1,y+radius+1)*w+x]-tmp[Math.Max(0,y-radius)*w+x];}
+
+            // Walk adjacent columns together. Preserve the original summation order
+            // for every pixel, including float subtraction before double accumulation.
+            const int tile = 64;
+            Parallel.For(0, (w + tile - 1) / tile, options, block => {
+                int left = block * tile, count = Math.Min(tile, w - left);
+                Span<double> sums = stackalloc double[tile];
+                sums.Clear();
+                for (int k = -radius; k <= radius; k++) {
+                    int row = Math.Clamp(k, 0, h - 1) * w + left;
+                    for (int x = 0; x < count; x++) sums[x] += tmp[row + x];
+                }
+                for (int y = 0; y < h; y++) {
+                    int row = y * w + left;
+                    int add = Math.Min(h - 1, y + radius + 1) * w + left;
+                    int remove = Math.Max(0, y - radius) * w + left;
+                    for (int x = 0; x < count; x++) {
+                        input[row + x] = (float)(sums[x] / n);
+                        sums[x] += tmp[add + x] - tmp[remove + x];
+                    }
+                }
             });
         }
     }
@@ -64,6 +98,7 @@ internal static class Effects
         if(!high){bytes[i*4+c]=(byte)n;return;}int p=i*8+(2-c)*2;bytes[p]=(byte)n;bytes[p+1]=(byte)(n>>8);
     }
     internal static Patch? Blur(BitmapSource src,Mask mask,int strength,int block,int feather,bool mosaic,bool background,CancellationToken ct){
+        ct.ThrowIfCancellationRequested();
         if(!mosaic && strength<=0)return null;
         var rect=background?Pixels.All(src):mask.Bounds();if(rect.IsEmpty)return null;
         int radius=Math.Max(1,(int)Math.Round(Math.Max(src.PixelWidth,src.PixelHeight)*strength/8500.0));
@@ -71,13 +106,15 @@ internal static class Effects
         if(mosaic){int l=rect.X/block*block,t=rect.Y/block*block;
             rect=new(l,t,Math.Min(mask.W,((rect.X+rect.Width+block-1)/block)*block)-l,Math.Min(mask.H,((rect.Y+rect.Height+block-1)/block)*block)-t);}
         int w=rect.Width,h=rect.Height;bool high=Pixels.Bpp(src)==8;
-        var result=Pixels.Read(src,rect);var alpha=mask.Weights(rect,0,feather,background);
+        var result=Pixels.Read(src,rect);
+        var scratch = mosaic && feather == 0 ? null : new float[w*h];
+        var alpha=mask.Weights(rect,0,feather,background,scratch,ct);
         var weights=new float[w*h];for(int i=0;i<weights.Length;i++){
             float opacity=high?(result[i*8+6]+256*result[i*8+7])/65535f:result[i*4+3]/255f;
             weights[i]=opacity*(background?1-mask.Data[i]/255f:1);
         }
         void Filter(float[] a){
-            if(!mosaic){Smooth(a,w,h,radius);return;}
+            if(!mosaic){Smooth(a,w,h,radius,scratch!,ct);return;}
             for(int y=0;y<h;y+=block)for(int x=0;x<w;x+=block){int y1=Math.Min(h,y+block),x1=Math.Min(w,x+block);double sum=0;
                 for(int yy=y;yy<y1;yy++)for(int xx=x;xx<x1;xx++)sum+=a[yy*w+xx];
                 float avg=(float)(sum/((x1-x)*(y1-y)));for(int yy=y;yy<y1;yy++)Array.Fill(a,avg,yy*w+x,x1-x);}

@@ -1,10 +1,12 @@
-param([switch]$Cuda,[switch]$Source,[switch]$Evidence,[string]$ApplicationPath='artifacts/ImageQuickAI',[string[]]$UpdateFrom)
+param([switch]$Cuda,[switch]$Source,[switch]$Evidence,[string]$ApplicationPath='artifacts/ImageQuickAI',[string[]]$UpdateFrom,[string]$OutputDirectory='artifacts')
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 Add-Type -AssemblyName System.IO.Compression
+$null=New-Item -ItemType Directory -Force -Path $OutputDirectory
+$OutputDirectory=(Resolve-Path -LiteralPath $OutputDirectory).Path
 function Archive($path,$root,$files,[string]$prefix){
     $root=(Resolve-Path -LiteralPath $root).Path.TrimEnd('\')+'\'
-    $absolute=Join-Path $pwd $path
+    $absolute=Join-Path $OutputDirectory $path
     $tmp="$absolute.partial"
     $stream=[IO.File]::Open($tmp,[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try{
@@ -24,18 +26,25 @@ function Archive($path,$root,$files,[string]$prefix){
 if($Evidence){
     $files=@(Get-Item '验收报告.md')
     $files+=Get-ChildItem 'evidence/交付验证' -Recurse -File
-    Archive 'artifacts/ImageQuickAI-validation.zip' '.' $files ''
+    Archive 'ImageQuickAI-validation.zip' '.' $files ''
     return
 }
 if($Source){
-    $files=@(Get-Item README.md,README.zh-CN.md,'.gitignore')
+    $files=@(Get-Item README.md,README.zh-CN.md,AGENTS.md,ARCHITECTURE.md,'.gitignore')
     $files+=Get-ChildItem -Recurse -File src,scripts,docs,samples,notices | Where-Object FullName -notmatch '\\(obj|bin|__pycache__)\\'
-    Archive 'artifacts/ImageQuickAI-source.zip' '.' $files 'ImageQuickAI-source/'
+    Archive 'ImageQuickAI-source.zip' '.' $files 'ImageQuickAI-source/'
     return
 }
-$out=$ApplicationPath
-$files=Get-ChildItem -Recurse -File $out | Where-Object { $_.FullName -notmatch '\\(providers|licenses)\\cuda\\' -and $_.Name -notlike 'onnxruntime_profile__*.json' }
-foreach($required in @('models/inpainting/lama.onnx','models/segmentation/u2netp.onnx','providers/cpu/onnxruntime.dll','providers/directml/DirectML.dll','libwebp.dll','libsharpyuv.dll','ImageQuickAI.exe','coreclr.dll')){
+$out=(Resolve-Path -LiteralPath $ApplicationPath).Path
+if($OutputDirectory -eq $out -or $OutputDirectory.StartsWith($out+'\',[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Choose an output directory outside the application directory.'
+}
+$files=Get-ChildItem -Recurse -File -LiteralPath $out | Where-Object {
+    $relative=$_.FullName.Substring($out.Length+1)
+    $relative -notmatch '^((providers|licenses)\\cuda|hardware-checks)\\' -and
+        $_.Name -notmatch '^(onnxruntime_profile__.*\.json|settings\.json)$|\.(bak|tmp|partial)$'
+}
+foreach($required in @('models/inpainting/lama.onnx','models/segmentation/u2netp.onnx','providers/cpu/onnxruntime.dll','providers/directml/DirectML.dll','providers/directml/onnxruntime.dll','ImageQuickAI.dll','ImageQuickAI.deps.json','ImageQuickAI.runtimeconfig.json','libwebp.dll','libsharpyuv.dll','ImageQuickAI.exe','coreclr.dll')){
     if(!(Test-Path "$out/$required")){throw "Missing $required"}
 }
 if($UpdateFrom){
@@ -61,15 +70,15 @@ if($UpdateFrom){
         }
     }
     $from=($roots | ForEach-Object { 'v'+(AppVersion $_) }) -join '-'
-    $path="artifacts/ImageQuickAI-update-${from}-to-v$(AppVersion $target)-win-x64.zip"
+    $path="ImageQuickAI-update-${from}-to-v$(AppVersion $target)-win-x64.zip"
     Archive $path $target $changed ''
-    Get-Item -LiteralPath $path
+    Get-Item -LiteralPath (Join-Path $OutputDirectory $path)
     return
 }
-Archive 'artifacts/ImageQuickAI-win-x64.zip' $out $files 'ImageQuickAI/'
+Archive 'ImageQuickAI-win-x64.zip' $out $files 'ImageQuickAI/'
 if($Cuda){
     Copy-Item 'notices/cuda/*' 'assets/cuda/licenses' -Force
     $files=Get-ChildItem -Recurse -File 'assets/cuda'
-    Archive 'artifacts/ImageQuickAI-CUDA12-win-x64.zip' 'assets/cuda' $files ''
+    Archive 'ImageQuickAI-CUDA12-win-x64.zip' 'assets/cuda' $files ''
 }
 
