@@ -12,9 +12,11 @@ Windows 11 更新后，我用新版系统「照片」擦除物体，有时物体
 
 这次我使用 **Astra 6.3** 升级了项目架构，重点优化连续看图和修图时的性能。预加载与切图可以共用同一次解码，背景虚化复用计算缓冲区，大图保存时分段校验像素，减少内存分配。原有快捷键和本地 AI 模型保持不变。
 
+**支持应用内更新。** 下次有新版时，打开「设置」，点击「下载并重启安装」。程序优先选择适用于当前版本的覆盖包，显示大小并校验下载内容。仅在没有匹配更新包时才会列出完整包。
+
 ## 下载与使用
 
-**从 1.0.0、1.1.0 或任一版 1.2.0 升级**，请先退出软件，将 [1.3.0 覆盖更新包](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-update-v1.0.0-v1.1.0-v1.2.0-to-v1.3.0-win-x64.zip) 内的全部文件直接解压到原 `ImageQuickAI.exe` 所在目录，选择覆盖同名文件。请保留原目录，个人设置和已安装的 CUDA 扩展会继续使用。[下载 1.3.0 源码包](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-source.zip)
+**从 1.0.0、1.1.0、任一版 1.2.0 或首发 1.3.0 升级**，请先退出软件，将 [1.3.0 覆盖更新包](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-update-v1.0.0-v1.1.0-v1.2.0-to-v1.3.0-win-x64.zip) 内的全部文件直接解压到原 `ImageQuickAI.exe` 所在目录，选择覆盖同名文件。首发 1.3.0 需要手动覆盖这一次。新版设置中会显示「支持应用内更新」。请保留原目录，个人设置和已安装的 CUDA 扩展会继续使用。[下载 1.3.0 源码包](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-source.zip)
 
 下载并完整解压 **Windows x64 便携版**，双击 `ImageQuickAI.exe` 即可打开。主包自带模型、.NET 运行时和 CPU、DirectML 后端，可以离线修图。[下载便携版](https://github.com/Moon-NE/ImageQuick-AI/releases/latest/download/ImageQuickAI-win-x64.zip)
 

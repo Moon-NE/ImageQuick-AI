@@ -2,7 +2,7 @@
 
 [Project homepage](../README.md) · [简体中文](使用说明.md)
 
-To upgrade from 1.0.0, 1.1.0 or 1.2.0, close the app and extract the contents of the 1.3.0 update ZIP into the folder containing the existing `ImageQuickAI.exe`. Allow overwriting and keep the original folder. Your settings and any installed CUDA extension are preserved. Open **Settings** to confirm version 1.3.0.
+To upgrade from 1.0.0, 1.1.0, 1.2.0 or the first 1.3.0 build, close the app and extract the contents of the 1.3.0 update ZIP into the folder containing the existing `ImageQuickAI.exe`. Allow overwriting and keep the original folder. Your settings and any installed CUDA extension are preserved. Open **Settings** to confirm version 1.3.0.
 
 ## Open a folder and review images
 
@@ -34,7 +34,13 @@ Settings live in %LOCALAPPDATA%\ImageQuickAI\settings.json. If the app cannot re
 
 ## Software updates
 
-Open **Settings** to check the latest stable release on GitHub. Automatic checks reuse a successful result for ten minutes. Select **Check for updates** to refresh immediately. When a newer version is available, select **Download portable app** to download it in your browser. Enable **Check for updates at startup** to see the new version beside the settings icon when you open the app.
+Look for **In-app updates** next to the version in Settings. The first 1.3.0 build has the same version number and needs one manual update. Future releases with a higher version number can be installed in the app.
+
+1. Check the version, package type and size in **Settings**. The smallest compatible update is selected first. If none matches, the full package is identified explicitly. Close other copies running from the same folder and make sure the folder is writable.
+2. Select **Download & restart**. Cancel or close Settings during download or verification to stop. The app checks the size, SHA-256 digest, archive paths and target version before installation.
+3. Pending edits and crops follow your normal save preferences. Cancelling the save prompt or a failed save stops installation. After the update, ImageQuick AI restarts and reopens the current image if available.
+
+Opening Settings checks GitHub. Automatic checks reuse a successful result for ten minutes. Select **Check for updates** to refresh immediately. **Check for updates at startup** only displays a notification. Retry failed downloads in Settings. If file replacement fails, the installer attempts to restore the previous version. If recovery fails, keep the indicated backup folder, close the app and restore from the portable package.
 
 ## Local AI processing
 

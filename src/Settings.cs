@@ -47,40 +47,123 @@ internal sealed partial class Viewer
             return (null,true);
         }
     }
-    void UpdateSettings(Window window,Panel panel){
-        panel.Children.Add(Text(L("当前版本","Current version","現在のバージョン")+"  v"+Updates.Current));
-        Check(panel,L("启动时检查更新","Check for updates at startup","起動時に更新を確認"),opt.CheckUpdatesOnStartup,b=>opt.CheckUpdatesOnStartup=b);
-        var row=Row();panel.Children.Add(row);
-        var status=Text("",13);panel.Children.Add(status);
-        var check=new Button{Content=L("检查更新","Check for updates","更新を確認")};
+    void UpdateSettings(Window window, Panel panel, Action<UpdateInstall> accept)
+    {
+        panel.Children.Add(Text(L("当前版本", "Current version", "現在のバージョン") + "  v" + Updates.Current +
+            L("  ·  支持应用内更新", "  ·  In-app updates", "  ·  アプリ内更新対応")));
+        Check(panel, L("启动时检查更新", "Check for updates at startup", "起動時に更新を確認"),
+            opt.CheckUpdatesOnStartup, b => opt.CheckUpdatesOnStartup = b);
+        var row = new WrapPanel();
+        var check = new Button { Content = L("检查更新", "Check for updates", "更新を確認") };
+        var install = new Button { Visibility = Visibility.Collapsed };
+        var manual = new Button { Visibility = Visibility.Collapsed,
+            Content = L("打开 GitHub 发布页", "Open GitHub Releases", "GitHub リリースを開く") };
+        var status = Text("");
+        var bar = new ProgressBar { Maximum = 100, Height = 5, Margin = new(0, 4, 0, 4), Visibility = Visibility.Collapsed };
         row.Children.Add(check);
-        string url=Updates.ReleasesUrl;
-        var download=new Button{Visibility=Visibility.Collapsed};
-        download.Click+=(_,_)=>{
-            try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
-            catch(System.ComponentModel.Win32Exception ex){status.Text=ex.Message;}
+        row.Children.Add(install);
+        row.Children.Add(manual);
+        panel.Children.Add(row);
+        panel.Children.Add(bar);
+        panel.Children.Add(status);
+        ReleaseInfo? available = null;
+        CancellationTokenSource? download = null;
+        string action = L("下载并重启安装", "Download & restart", "ダウンロードして再起動");
+        window.Closed += (_, _) => download?.Cancel();
+        check.Click += async (_, _) => await Refresh(true);
+        manual.Click += (_, _) => {
+            try { Process.Start(new ProcessStartInfo(Updates.ReleasesUrl) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception ex) { status.Text = ex.Message; }
         };
-        row.Children.Add(download);
-        check.Click+=async(_,_)=>await Refresh(true);
-        async Task Refresh(bool force=false){
-            check.IsEnabled=false;download.Visibility=Visibility.Collapsed;
-            status.Text=L("正在检查 GitHub…","Checking GitHub…","GitHub を確認中…");
-            var (latest,failed)=await CheckForUpdates(force);
-            check.IsEnabled=true;
-            if(failed||latest==null){
-                status.Text=failed?L("无法连接或读取版本信息，可重试或查看发布页。","Could not read the release information. Retry or open GitHub Releases.","リリース情報を取得できません。再試行するか、公開ページを開いてください。"):
-                    L("暂未找到公开的正式版。","No public stable release found.","公開済みの正式版が見つかりません。");
-            }else if(latest.Version<=Updates.Current){
-                status.Text=L("GitHub 上没有更新的正式版。","No newer release on GitHub.","GitHub に新しい正式版はありません。");
-                return;
-            }else status.Text=L("发现新版本","Update available","新しいバージョンがあります")+"  v"+latest.Version;
-            url=latest?.DownloadUrl??Updates.ReleasesUrl;
-            download.Content=latest?.HasPackage==true?L("下载便携版","Download portable app","ポータブル版をダウンロード"):
-                L("打开 GitHub 发布页","Open GitHub Releases","GitHub リリースを開く");
-            download.Visibility=Visibility.Visible;
+        install.Click += async (_, _) => {
+            if (download != null) { download.Cancel(); return; }
+            if (available?.Package is not { } package) return;
+            using var cancel = download = new CancellationTokenSource();
+            check.IsEnabled = false;
+            install.Content = L("取消下载", "Cancel", "キャンセル");
+            bar.Value = 0;
+            bar.Visibility = Visibility.Visible;
+            UpdateInstall? pending = null;
+            try {
+                pending = new UpdateInstall(AppContext.BaseDirectory);
+                string label = L("正在下载", "Downloading", "ダウンロード中");
+                status.Text = label + "…";
+                var progress = new Progress<int>(n => {
+                    if (download == cancel && !bar.IsIndeterminate) {
+                        bar.Value = n;
+                        status.Text = $"{label}  {n}%";
+                    }
+                });
+                await Updates.Download(package, pending.Archive, progress, cancel.Token);
+                bar.IsIndeterminate = true;
+                status.Text = L("正在校验更新文件…", "Verifying update…", "更新ファイルを確認中…");
+                await pending.Prepare(available, cancel.Token);
+                cancel.Token.ThrowIfCancellationRequested();
+                accept(pending);
+                pending = null;
+                window.Close();
+            } catch (OperationCanceledException) when (cancel.IsCancellationRequested) {
+                status.Text = L("已取消更新。", "Update cancelled.", "更新をキャンセルしました。");
+            } catch (Exception ex) {
+                status.Text = L("更新未安装。请检查网络、目录写入权限和磁盘空间后重试。",
+                    "Update not installed. Check your connection, write access and free disk space, then retry.",
+                    "更新できませんでした。接続、書き込み権限、空き容量を確認して再試行してください。") + "\n" + ex.Message;
+            } finally {
+                if (pending != null) await Task.Run(pending.Dispose);
+                download = null;
+                install.Content = action;
+                check.IsEnabled = true;
+                bar.IsIndeterminate = false;
+                bar.Visibility = Visibility.Collapsed;
+            }
+        };
+        async Task Refresh(bool force = false)
+        {
+            check.IsEnabled = false;
+            install.Visibility = manual.Visibility = Visibility.Collapsed;
+            status.Text = L("正在检查 GitHub…", "Checking GitHub…", "GitHub を確認中…");
+            var (latest, failed) = await CheckForUpdates(force);
+            if (!window.IsVisible) return;
+            check.IsEnabled = true;
+            if (latest == null) {
+                status.Text = failed ? L("无法读取版本信息，请重试。", "Could not read release information. Try again.", "リリース情報を取得できません。再試行してください。") :
+                    L("暂未找到公开的正式版。", "No public stable release found.", "公開済みの正式版が見つかりません。");
+                manual.Visibility = Visibility.Visible;
+            } else if (latest.Version <= Updates.Current) {
+                status.Text = L("已是最新正式版。", "You have the latest release.", "最新の正式版です。");
+            } else if (latest.Package is { } package) {
+                available = latest;
+                string kind = package.Overlay ? L("覆盖更新包", "Update package", "差分更新") :
+                    L("无匹配更新包，使用完整包", "No matching update. Full package", "対応する差分なし・完全版");
+                status.Text = $"v{latest.Version}  ·  {kind}  ·  {package.Size / 1048576.0:F1} MiB";
+                install.Content = action;
+                install.Visibility = Visibility.Visible;
+            } else {
+                status.Text = $"v{latest.Version}  ·  " + L("没有可校验的安装包。", "No verifiable package available.", "検証できるパッケージがありません。");
+                manual.Visibility = Visibility.Visible;
+            }
         }
-        window.Loaded+=async(_,_)=>await Refresh();
+        window.Loaded += async (_, _) => await Refresh();
     }
+
+    async Task<bool> RestartForUpdate(UpdateInstall update)
+    {
+        if (closing || transitioning || saving || working) return false;
+        closing = true;
+        try {
+            CancelWork();
+            if (!await Leave()) return false;
+            IsEnabled = false;
+            await update.Commit(Index >= 0 && Index < Files.Length ? Files[Index] : null);
+            allowClose = true;
+            Close();
+            return true;
+        } catch (Exception ex) {
+            Message(L("无法启动更新。", "Could not start the update.", "更新を開始できません。") + "\n" + ex.Message);
+            return false;
+        } finally { closing = false; if (!allowClose) IsEnabled = true; }
+    }
+
     bool SaveOptions(string fmt,ref int quality){
         var w=new Window{Owner=this,Title=L("保存选项","Save options","保存設定"),Width=440,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize};Theme(w,opt);
         var p=new StackPanel{Margin=new(20)};w.Content=p;
@@ -88,20 +171,22 @@ internal sealed partial class Viewer
         int q=quality;if(fmt is "jpg" or "webp")Slider(p,L("编码质量","Quality","品質"),1,100,q,n=>q=n);
         p.Children.Add(Button(L("保存","Save","保存"),"\uE74E",()=>w.DialogResult=true));var ok=w.ShowDialog()==true;quality=q;return ok;
     }
-    void StoreSettings()
+    bool StoreSettings()
     {
-        try { opt.Store(); }
+        try { opt.Store(); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             Message(L("设置仅在本次运行生效，无法写入文件。","Settings could not be saved. Changes apply to this session only.","設定を保存できません。今回の起動中のみ有効です。") + "\n" + ex.Message);
+            return false;
         }
     }
 
     async void Settings(){
-        if(saving||transitioning||working)return;
+        if(saving||transitioning||working||closing)return;
+        UpdateInstall? pending = null;
         var w=new Window{Owner=this,Title=L("设置","Settings","設定"),Width=540,Height=690,MaxHeight=SystemParameters.WorkArea.Height-40,WindowStartupLocation=WindowStartupLocation.CenterOwner};Theme(w,opt);
         var p=new StackPanel{Margin=new(20,10,20,16)};w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         void Head(string text){var t=Text(text,18);t.FontWeight=FontWeights.SemiBold;t.Margin=new(0,18,0,6);p.Children.Add(t);}
-        Head(L("软件更新","Software updates","ソフトウェア更新"));UpdateSettings(w,p);
+        Head(L("软件更新","Software updates","ソフトウェア更新"));UpdateSettings(w,p,update => pending = update);
         Head(L("浏览","Viewer","表示"));
         Choice(p,L("界面语言（下次打开生效）","Language (next launch)","言語（次回起動時）"),["简体中文","English","日本語"],Array.IndexOf(new[]{"zh","en","ja"},opt.Language),i=>opt.Language=new[]{"zh","en","ja"}[i]);
         Choice(p,L("主题","Theme","テーマ"),[L("跟随系统","System","システム"),L("浅色","Light","ライト"),L("深色","Dark","ダーク")],Array.IndexOf(new[]{"System","Light","Dark"},opt.Theme),i=>{opt.Theme=new[]{"System","Light","Dark"}[i];Theme(this,opt);Theme(w,opt);});
@@ -154,7 +239,12 @@ internal sealed partial class Viewer
             catch(Exception ex){Message(ex.Message);}
         }));
         p.Children.Add(Button(L("完成","Done","完了"),"",w.Close));var old=opt.Sort;w.ShowDialog();
-        StoreSettings();ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;if(CanvasView.Tool!=Tool.Crop)Panel();
+        bool stored = StoreSettings();
+        if (pending != null) {
+            if (stored && await RestartForUpdate(pending)) { pending.Dispose(); return; }
+            await Task.Run(pending.Dispose);
+        }
+        ApplyCache();SetupStrip();CanvasView.BrushSize=opt.Brush;if(CanvasView.Tool!=Tool.Crop)Panel();
         if (old != opt.Sort) await RefreshOrder();
         Preload();Status();
     }

@@ -7,6 +7,7 @@ namespace ImageQuick;
 internal static class Program
 {
     [STAThread] static int Main(string[] args){
+        if(args.Length==5&&args[0]=="--install-update")return UpdateInstall.Run(args);
         System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
         if(args.Length==3&&args[0]=="--worker")return Worker.MainLoop(Enum.Parse<Backend>(args[1]),int.Parse(args[2]));
         if(args.Length==4&&args[0]=="--quality"){
@@ -20,7 +21,10 @@ internal static class Program
         if(args.Length>=3&&args[0]=="--benchmark")return Benchmark.Run(args[1],args[2],args.ElementAtOrDefault(3));
         if(args.Length>=2&&args[0]=="--ui-check")return UiCheck.Run(args[1]);
         if(args.Length==2&&args[0]=="--preview-clipboard-check")return UiCheck.Run(args[1],true);
-        var app=new Application();var window=new Viewer(Options.Load());
+        // Keep the executable in place while this viewer has an open document.
+        using var running=File.OpenRead(Environment.ProcessPath!);
+        var app=new Application();var options=Options.Load();var window=new Viewer(options);
+        UpdateInstall.OnRestart(window,options);
         if(args.Length>0)window.Loaded+=async(_,_)=>await window.Open(args[0]);
         return app.Run(window);
     }

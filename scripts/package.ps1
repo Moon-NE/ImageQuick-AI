@@ -41,7 +41,8 @@ if($OutputDirectory -eq $out -or $OutputDirectory.StartsWith($out+'\',[StringCom
 }
 $files=Get-ChildItem -Recurse -File -LiteralPath $out | Where-Object {
     $relative=$_.FullName.Substring($out.Length+1)
-    $relative -notmatch '^((providers|licenses)\\cuda|hardware-checks)\\' -and
+    $relative -notmatch '^\.imagequick-update[.-]' -and
+        $relative -notmatch '^((providers|licenses)\\cuda|hardware-checks)\\' -and
         $_.Name -notmatch '^(onnxruntime_profile__.*\.json|settings\.json)$|\.(bak|tmp|partial)$'
 }
 foreach($required in @('models/inpainting/lama.onnx','models/segmentation/u2netp.onnx','providers/cpu/onnxruntime.dll','providers/directml/DirectML.dll','providers/directml/onnxruntime.dll','ImageQuickAI.dll','ImageQuickAI.deps.json','ImageQuickAI.runtimeconfig.json','libwebp.dll','libsharpyuv.dll','ImageQuickAI.exe','coreclr.dll')){

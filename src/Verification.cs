@@ -26,6 +26,36 @@ internal static class Verification
         string root=Unique(args.Length>0?Path.GetFullPath(args[0]):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"ImageQuickAI-checks"));
         var lines=new List<string>();int failed=0;
         void Test(string name,Action test){var sw=Stopwatch.StartNew();try{test();lines.Add($"PASS  {name}  {sw.ElapsedMilliseconds} ms");}catch(Exception ex){failed++;lines.Add("FAIL  "+name+"  "+ex);}File.WriteAllLines(Path.Combine(root,"checks.txt"),lines);}
+        Test("Update rollback on a locked file or failed restart", () => {
+            foreach (bool locked in new[] { true, false }) {
+                string app = Unique(root), stage = Unique(app), source = Directory.CreateDirectory(Path.Combine(stage, "new")).FullName;
+                string[] names = ["first.dll", "added.dll", "last.dll"];
+                foreach (var name in names) {
+                    File.WriteAllText(Path.Combine(source, name), "new");
+                    if (name != "added.dll") File.WriteAllText(Path.Combine(app, name), "old");
+                }
+                using var hold = locked ? File.OpenRead(Path.Combine(app, "last.dll")) : null;
+                bool launched = false;
+                try {
+                    UpdateInstall.Apply(app, stage, names, () => { launched = true; throw new IOException("Simulated startup failure"); });
+                    throw new InvalidDataException("Expected update failure");
+                } catch (IOException) { }
+                Require(launched != locked && File.ReadAllText(Path.Combine(app, "first.dll")) == "old" &&
+                    File.ReadAllText(Path.Combine(app, "last.dll")) == "old" && !File.Exists(Path.Combine(app, "added.dll")),
+                    "Rollback failed");
+            }
+        });
+        Test("Reject unsafe ZIP paths and protect settings and CUDA", () => {
+            foreach (string name in new[] { "../outside.dll", "C:/system.dll", "licenses/../../evil.dll", "settings.json",
+                "providers/cuda/extra.dll", "licenses/CUDA/LICENSE", "ja/../bad.dll", "a.dll:stream" }) {
+                string stage = Unique(root), archive = Path.Combine(stage, "package.zip");
+                using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create)) zip.CreateEntry(name);
+                try {
+                    UpdateInstall.Extract(root, stage, Updates.Current, Codec.Digest(archive), true);
+                    throw new IOException("Invalid path accepted: " + name);
+                } catch (InvalidDataException e) when (e.Message.StartsWith("Unexpected update path:")) { }
+            }
+        });
         var meta=new PngInfo();string workflow="""{"last_node_id":1,"last_link_id":0,"nodes":[{"id":1,"type":"KSampler","pos":[20,20],"size":[300,260],"flags":{},"order":0,"mode":0,"inputs":[],"outputs":[],"properties":{},"widgets_values":[123,"fixed",20,7,"euler","normal",1]}],"links":[],"groups":[],"config":{},"extra":{},"version":0.4}""";
         meta.Kept.Add(new("tEXt",Encoding.UTF8.GetBytes("workflow\0"+workflow)));
         meta.Kept.Add(new("zTXt",[..Encoding.ASCII.GetBytes("prompt\0\0"),..Zip("""{"1":{"class_type":"KSampler","inputs":{"seed":123,"steps":20,"cfg":7,"sampler_name":"euler","scheduler":"normal"}}}""")]));

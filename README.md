@@ -12,9 +12,11 @@ After a Windows 11 update, I found that the Photos app sometimes left part of an
 
 I used **Astra 6.3** to rework the architecture for faster browsing and editing. The viewer shares image decoding between preloading and navigation. Background blur reuses its working memory, and saving large PNGs uses smaller buffers to verify the pixels. The shortcuts and local AI models are unchanged.
 
+**In-app updates.** When a new release is available, go to **Settings → Download & restart**. The app shows the size of the smallest compatible update package and verifies the download. It offers the full package only when no compatible update is available.
+
 ## Download
 
-**Upgrading from 1.0.0, 1.1.0 or either build of 1.2.0?** Close the app and extract the [1.3.0 update ZIP](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-update-v1.0.0-v1.1.0-v1.2.0-to-v1.3.0-win-x64.zip) directly into the folder containing your existing `ImageQuickAI.exe`. Allow files to be replaced. Keep the original folder so your installed CUDA extension stays in place. Your settings are preserved. [Download the 1.3.0 source package](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-source.zip)
+**Upgrading from 1.0.0, 1.1.0, either build of 1.2.0 or the first 1.3.0 build?** Close the app and extract the [1.3.0 update ZIP](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-update-v1.0.0-v1.1.0-v1.2.0-to-v1.3.0-win-x64.zip) directly into the folder containing your existing `ImageQuickAI.exe`. Allow files to be replaced. The first 1.3.0 build needs this one manual update. Look for **In-app updates** in Settings to identify the refreshed build. Keep the original folder so your installed CUDA extension stays in place. Your settings are preserved. [Download the 1.3.0 source package](https://github.com/Moon-NE/ImageQuick-AI/releases/download/v1.3.0/ImageQuickAI-source.zip)
 
 [Download the portable app for Windows x64](https://github.com/Moon-NE/ImageQuick-AI/releases/latest/download/ImageQuickAI-win-x64.zip). Extract the whole ZIP, then run `ImageQuickAI.exe`. The app includes both models, the .NET runtime, and CPU and DirectML support.
 

@@ -139,17 +139,27 @@ internal static class UiCheck
         log("PASS native caption hit test, double-click maximize/restore, clickable repair and crop at minimum window width");
     }
 
-    static void CheckReleaseVersions(Action<string> log){
-        ReleaseInfo Release(string tag,string asset){
-            var data=System.Text.Json.JsonSerializer.SerializeToElement(new{tag_name=tag,assets=new[]{new{name=asset,state="uploaded"}}});
-            return Updates.Parse(data);
-        }
-        var next=Release("v1.10.0","ImageQuickAI-win-x64.zip");
-        Verification.Require(next.Version>new Version(1,9,9)&&next.HasPackage&&next.DownloadUrl==Updates.ReleasesUrl+"/download/v1.10.0/ImageQuickAI-win-x64.zip","Newer release or package resolution");
-        var same=Release("v1.10.0.0","source.zip");
-        Verification.Require(same.Version==next.Version&&!same.HasPackage&&same.DownloadUrl.StartsWith(Updates.ReleasesUrl+"/tag/"),"Equal release or page fallback");
-        Verification.Require(Release("v1.0.0","source.zip").Version<next.Version,"Older release");
-        log("PASS numeric release comparison, equal and older versions, Windows portable download and release-page fallback");
+    static void CheckReleaseVersions(Action<string> log)
+    {
+        const string full = "ImageQuickAI-win-x64.zip";
+        const string shared = "ImageQuickAI-update-v1.0.0-v1.3.0-to-v1.10.0-win-x64.zip";
+        const string single = "ImageQuickAI-update-v1.3.0-to-v1.10.0-win-x64.zip";
+        object Asset(string name, long size = 100, string state = "uploaded", string? digest = null) =>
+            new { name, size, state, digest = digest ?? "sha256:" + new string('a', 64), browser_download_url = "https://invalid.example/" };
+        ReleaseInfo Release(string tag, params object[] assets) =>
+            Updates.Parse(System.Text.Json.JsonSerializer.SerializeToElement(new { tag_name = tag, assets }), new Version(1, 3, 0));
+        var next = Release("v1.10.0", Asset(full, 10), Asset(shared));
+        Verification.Require(next.Version > new Version(1, 9, 9) && next.Package is { Overlay: true } &&
+            next.Package.Url == Updates.ReleasesUrl + "/download/v1.10.0/" + shared, "Compatible overlay before full package");
+        var smaller = Release("v1.10.0", Asset(shared), Asset(single, 50), Asset(full));
+        Verification.Require(smaller.Package?.Size == 50, "Smallest compatible package");
+        var fallback = Release("v1.10.0", Asset(single.Replace("v1.3.0", "v11.3.0")), Asset(single.Replace("v1.10.0", "v2.0.0")),
+            Asset(single, state: "open"), Asset(single, digest: "invalid"), Asset(full));
+        Verification.Require(fallback.Package is { Overlay: false }, "Source, destination, digest and upload checks");
+        var same = Release("v1.10.0.0", Asset("../" + full), Asset("source.zip"), Asset(full, 0));
+        Verification.Require(same.Version == next.Version && same.Package == null, "Invalid package or numeric comparison");
+        Verification.Require(Release("v1.0.0").Version < next.Version, "Older release");
+        log("PASS numeric versions, compatible overlay priority, size, full fallback and invalid metadata");
     }
 
     static async Task CheckCropSave(Viewer viewer,string folder,Action<string> log){
